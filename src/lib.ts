@@ -119,16 +119,131 @@ export function lpShare(splits: { bucket: string; bps: number }[]): number {
 
 export interface PoolTok { quantity: number; symbol: string; contract: string }
 export interface SatPoolRow { id: number; pair: string; fee: number; sat: number; other: number; otherSym: string }
-/** Every Alcor pool that has SAT (by contract, not ticker) on either side, biggest SAT reserve first. */
+/** Official wallets that may hold project SAT LP positions. */
+export const OFFICIAL_LP_ACCOUNTS = ["smartafees11", "smart.ass", "smartatrader"] as const;
+/** Alcor pool ids that must never be treated as official SAT liquidity. */
+export const FORBIDDEN_SAT_POOL_IDS = [13234, 13238] as const;
+export function isForbiddenSatPool(id: number): boolean {
+  return (FORBIDDEN_SAT_POOL_IDS as readonly number[]).includes(Number(id));
+}
+
+/** Every Alcor pool that has SAT (by contract, not ticker) on either side, biggest SAT reserve first. Forbidden pools are omitted. */
 export function satPools(pools: { id: number; fee: number; tokenA: PoolTok; tokenB: PoolTok }[], satContract: string): SatPoolRow[] {
   return pools
-    .filter((p) => p.tokenA.contract === satContract || p.tokenB.contract === satContract)
+    .filter((p) => (p.tokenA.contract === satContract || p.tokenB.contract === satContract) && !isForbiddenSatPool(Number(p.id)))
     .map((p) => {
       const satIsA = p.tokenA.contract === satContract;
       const s = satIsA ? p.tokenA : p.tokenB, o = satIsA ? p.tokenB : p.tokenA;
       return { id: Number(p.id), pair: `SAT/${o.symbol}`, fee: p.fee, sat: Number(s.quantity), other: Number(o.quantity), otherSym: o.symbol };
     })
     .sort((a, b) => b.sat - a.sat);
+}
+
+export interface LpPositionInput {
+  id: number | string;
+  owner?: string;
+  pool?: number | string;
+  isLocked?: boolean;
+  lockedUntil?: number | string | null;
+  amountA?: string;
+  amountB?: string;
+  closed?: boolean;
+}
+export interface OfficialSatLpPosition {
+  id: number;
+  owner: string;
+  pool: number;
+  pair: string;
+  sat: number;
+}
+export interface OfficialLockedSatLp extends OfficialSatLpPosition {
+  unlockTime: number;
+}
+export interface AlcorLockRow { pos_id: number; unlockTime: number }
+
+export function satAmountFromPosition(amountA?: string, amountB?: string): number {
+  for (const q of [amountA, amountB]) {
+    if (q && sym(q) === "SAT") return amt(q);
+  }
+  return 0;
+}
+
+export function hasSatAsset(amountA?: string, amountB?: string): boolean {
+  return [amountA, amountB].some((q) => !!q && sym(q) === "SAT");
+}
+
+export function satPairFromPosition(amountA?: string, amountB?: string): string {
+  const other = [amountA, amountB].map((q) => (q ? sym(q) : "")).find((s) => s && s !== "SAT");
+  return other ? `SAT/${other}` : "SAT";
+}
+
+/** Open SAT@sattoken1111 positions on official LP accounts, excluding forbidden pools. */
+export function collectOfficialSatLpPositions(accounts: { owner: string; positions: LpPositionInput[] }[]): OfficialSatLpPosition[] {
+  const out: OfficialSatLpPosition[] = [];
+  const seen = new Set<number>();
+  for (const { owner, positions } of accounts) {
+    for (const p of positions) {
+      const id = Number(p.id);
+      const pool = Number(p.pool);
+      if (!Number.isFinite(id) || p.closed) continue;
+      if (!Number.isFinite(pool) || isForbiddenSatPool(pool)) continue;
+      if (!hasSatAsset(p.amountA, p.amountB)) continue;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push({
+        id,
+        owner: (p.owner && String(p.owner)) || owner,
+        pool,
+        pair: satPairFromPosition(p.amountA, p.amountB),
+        sat: satAmountFromPosition(p.amountA, p.amountB),
+      });
+    }
+  }
+  return out;
+}
+
+function unlockTimeOf(p: LpPositionInput, locks: Map<number, number>): number {
+  const id = Number(p.id);
+  if (locks.has(id)) return Number(locks.get(id));
+  const until = p.lockedUntil == null || p.lockedUntil === "" ? NaN : Number(p.lockedUntil);
+  return Number.isFinite(until) ? until : 0;
+}
+
+function isCurrentlyLocked(p: LpPositionInput, unlockTime: number, nowSec: number): boolean {
+  if (unlockTime > nowSec) return true;
+  return !!p.isLocked && unlockTime === 0;
+}
+
+/** Official SAT LP positions that are locked now, using Alcor isLocked/lockedUntil and swap.alcor locks. */
+export function officialLockedSatLps(
+  accounts: { owner: string; positions: LpPositionInput[] }[],
+  locks: AlcorLockRow[] = [],
+  nowSec = Date.now() / 1000,
+): OfficialLockedSatLp[] {
+  const lockMap = new Map<number, number>();
+  for (const l of locks) {
+    const id = Number(l.pos_id);
+    const until = Number(l.unlockTime);
+    if (Number.isFinite(id) && Number.isFinite(until)) lockMap.set(id, until);
+  }
+  const out: OfficialLockedSatLp[] = [];
+  const sat = collectOfficialSatLpPositions(accounts);
+  const byId = new Map<number, LpPositionInput>();
+  for (const { positions } of accounts) {
+    for (const p of positions) byId.set(Number(p.id), p);
+  }
+  for (const row of sat) {
+    const raw = byId.get(row.id);
+    if (!raw) continue;
+    const unlockTime = unlockTimeOf(raw, lockMap);
+    if (!isCurrentlyLocked(raw, unlockTime, nowSec)) continue;
+    out.push({ ...row, unlockTime });
+  }
+  return out.sort((a, b) => b.sat - a.sat || a.id - b.id);
+}
+
+export function lockedSatTotal(rows: { sat: number }[]): number {
+  return rows.reduce((a, r) => a + r.sat, 0);
 }
 
 export const AIRDROP_MEMO_PREFIX = "SATDROP:20261108:v2:";

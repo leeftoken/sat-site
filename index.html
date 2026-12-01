@@ -36,7 +36,7 @@
     </div>
     <p class="sr-only" id="status-announcement" aria-live="polite"></p>
     <nav class="toc" aria-label="Sections">
-      <a href="#stats">Live</a><a href="#what">About SAT</a><a href="#pool">Pool</a><a href="#satpools">Pools</a><a href="#tokenomics">Supply</a><a href="#split">Split</a><a href="#plans">Plans</a><a href="#stake">Staking</a><a href="#airdrop">Distribution</a><a href="#accounts">Contracts</a><a href="#safety">Safety</a><a href="#links">Links</a>
+      <a href="#stats">Live</a><a href="#what">About SAT</a><a href="#pool">Pool</a><a href="#satpools">Pools</a><a href="#lockedlps">Locked LPs</a><a href="#tokenomics">Supply</a><a href="#split">Split</a><a href="#plans">Plans</a><a href="#stake">Staking</a><a href="#airdrop">Distribution</a><a href="#accounts">Contracts</a><a href="#safety">Safety</a><a href="#links">Links</a>
     </nav>
   </header>
 
@@ -70,8 +70,13 @@
   </section>
 
   <section id="satpools"><h2>All SAT pools on Alcor</h2>
-    <p class="muted">Live from Alcor; only pools with SAT@sattoken1111.</p>
+    <p class="muted">Live from Alcor; every pool with SAT@sattoken1111, across SAT/LEEF, SAT/WAX, SAT/WBTC, SAT/USDC, SAT/USDT, SAT/WAXUSDT and any new SAT pairs.</p>
     <div class="scroll"><table><thead><tr><th>Pool</th><th>Pair</th><th class="r">Fee</th><th class="r">SAT</th><th class="r">Other side</th></tr></thead><tbody id="satpools-body"><tr><td colspan="5">–</td></tr></tbody></table></div>
+  </section>
+
+  <section id="lockedlps"><h2>Official locked SAT LPs</h2>
+    <p class="muted">Live from Alcor and the <code>swap.alcor</code> locks table, for official SAT LP wallets <code>smartafees11</code>, <code>smart.ass</code> and <code>smartatrader</code>. Only positions in SAT@sattoken1111 pools are counted, including current locks such as position 153128 and position 155666 (until 22 Oct 2068) and any future official locked SAT LPs.</p>
+    <div class="scroll"><table><thead><tr><th>Position</th><th>Pool / pair</th><th>Owner</th><th class="r">SAT</th><th>Unlocks</th></tr></thead><tbody id="lockedlps-body"><tr><td colspan="5">–</td></tr></tbody></table></div>
   </section>
 
   <section id="tokenomics"><h2>Tokenomics</h2>
@@ -94,8 +99,8 @@
     <p class="note">All 100,000,000 SAT has been issued (14 Nov 2026), so no more SAT can be minted. The 10% community slice was airdropped on 9 Nov 2026. The rest is locked on-chain: the vesting contract <code>smartavest11</code> releases the treasury, team, LP and user-reward shares over time, and the staking contract <code>smartastake1</code> holds the 1.25M SAT airdrop fund. There is no public sale. These contracts are not audited.</p>
     <div class="bars" id="alloc"></div>
     <table><thead><tr><th>Share</th><th>How it is held</th></tr></thead><tbody>
-      <tr><td>35% locked LP</td><td>About 10M SAT already in Alcor pools (position 153128 locked), plus 25M SAT vesting linearly over 4 years from <code>smartavest11</code> for new liquidity</td></tr>
-      <tr><td>25% user rewards</td><td>23.75M SAT vesting over 4 years from <code>smartavest11</code> into the staking reward pot, plus a 1.25M SAT airdrop fund staked in <code>smartastake1</code></td></tr>
+      <tr><td>35% locked LP</td><td>Official SAT already in Alcor pools, including locked positions 153128 (<code>smartafees11</code>, SAT/LEEF) and 155666 (<code>smart.ass</code>, SAT/LEEF, until 22 Oct 2068), plus any future official locked SAT LPs across SAT pairs (SAT/LEEF, SAT/WAX, SAT/WBTC, SAT/USDC, SAT/USDT, SAT/WAXUSDT and others). 25M SAT is vesting linearly over 4 years from <code>smartavest11</code> for new liquidity</td></tr>
+      <tr><td>25% user rewards</td><td>23.77M SAT vesting over 4 years from <code>smartavest11</code> into the staking reward pot, plus a 1.25M SAT airdrop fund staked in <code>smartastake1</code></td></tr>
       <tr><td>15% treasury</td><td>Vesting linearly over 4 years from <code>smartavest11</code> to the 2-of-3 multisig</td></tr>
       <tr><td>15% team</td><td>12-month cliff, then 36 months linear vesting from <code>smartavest11</code></td></tr>
       <tr><td>10% community</td><td>First airdrop sent 9 Nov 2026 to LEEF holders and founder NFT holders</td></tr>

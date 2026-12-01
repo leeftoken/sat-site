@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { airdropTableHtml, AIRDROP_MEMO_PREFIX, AIRDROP_PAGE_SIZE, bucketLines, canon, dec, dedupeAirdropTransfers, esc, feePct, lpShare, paginateAirdrop, parseAirdropTransfers, planPrices, quorum, sortAirdropTransfers, summarizeAirdrop, tokenomics, tvl, usd } from "../src/lib";
+import { airdropTableHtml, AIRDROP_MEMO_PREFIX, AIRDROP_PAGE_SIZE, bucketLines, canon, collectOfficialSatLpPositions, dec, dedupeAirdropTransfers, esc, feePct, lockedSatTotal, lpShare, officialLockedSatLps, OFFICIAL_LP_ACCOUNTS, paginateAirdrop, parseAirdropTransfers, planPrices, quorum, sortAirdropTransfers, summarizeAirdrop, tokenomics, tvl, usd } from "../src/lib";
 import { accIncrease, airdropWithinCap, approvalReached, claimableUnits, classifyStakeMemo, formatSat, join128, limitsError, parseSatInput, pendingReward, quorumReached, signingAllowed, splitError, STAKE_CODE_SHA256, STAKE_SCALE, stakeBoundsHtml, stakeCodeLive, stakeCodeNote, stakeTransferAction, unstakeAction, claimAction, withdrawAction, SAT_CONTRACT, STAKE_ACCOUNT, canClaim, canUnstake, canWithdraw } from "../src/lib";
 
 describe("usd", () => {
@@ -181,9 +181,104 @@ describe("satPools", () => {
       { id: 1, fee: 3000, tokenA: t("LEEF", "leefmaincorp", 10), tokenB: t("SAT", "sattoken1111", 5) },
       { id: 2, fee: 10000, tokenA: t("SAT", "sattoken1111", 50), tokenB: t("USDC", "wrap.alcor", 1) },
       { id: 3, fee: 3000, tokenA: t("SAT", "fake.token", 999), tokenB: t("WAX", "eosio.token", 1) },
+      { id: 13234, fee: 10000, tokenA: t("WAXUSDT", "eth.token", 1), tokenB: t("SAT", "sattoken1111", 11) },
+      { id: 13238, fee: 3000, tokenA: t("WAXWBTC", "eth.token", 1), tokenB: t("SAT", "sattoken1111", 1) },
     ], "sattoken1111");
     expect(r.map((p) => p.id)).toEqual([2, 1]);
     expect(r[0]).toMatchObject({ pair: "SAT/USDC", sat: 50, other: 1, otherSym: "USDC" });
+  });
+});
+
+describe("official locked SAT LPs", () => {
+  const now = 1_776_000_000; // 2026-04-ish, well before Oct 2068
+  const accounts = [
+    {
+      owner: "smartafees11",
+      positions: [
+        { id: 153128, owner: "smartafees11", pool: 12905, isLocked: true, lockedUntil: 3118144759, amountA: "1612101927.6269 LEEF", amountB: "6599380.6178 SAT", closed: false },
+      ],
+    },
+    {
+      owner: "smart.ass",
+      positions: [
+        { id: 155666, pool: 12905, isLocked: true, lockedUntil: 3118144086, amountA: "1760212.7325 LEEF", amountB: "10783.0000 SAT", closed: false },
+        { id: 155692, pool: 12905, isLocked: false, lockedUntil: null, amountA: "610729.1193 LEEF", amountB: "3634.4322 SAT", closed: false },
+        { id: 155741, pool: 12925, isLocked: false, amountA: "0.16047980 WAX", amountB: "20.2871 SAT", closed: false },
+        { id: 151454, pool: 12361, isLocked: false, amountA: "15.65684315 WAX", amountB: "0.052137 USDC", closed: false },
+        { id: 155700, pool: 13232, isLocked: true, lockedUntil: 3118144086, amountA: "500.0000 SAT", amountB: "10.000000 USDC", closed: false },
+        { id: 132340, pool: 13234, isLocked: true, lockedUntil: 3118144086, amountA: "1 WAXUSDT", amountB: "99.0000 SAT", closed: false },
+        { id: 132380, pool: 13238, isLocked: true, lockedUntil: 3118144086, amountA: "1 WAXWBTC", amountB: "88.0000 SAT", closed: false },
+        { id: 155701, pool: 12905, isLocked: true, lockedUntil: 3118144086, amountA: "1 LEEF", amountB: "1.0000 SAT", closed: true },
+      ],
+    },
+    {
+      owner: "smartatrader",
+      positions: [
+        { id: 153124, owner: "smartatrader", pool: 12405, isLocked: true, lockedUntil: 3118144086, amountA: "2.31718598 WAX", amountB: "0.002788 USDT", closed: false },
+      ],
+    },
+  ];
+
+  it("lists official LP wallets including smart.ass", () => {
+    expect([...OFFICIAL_LP_ACCOUNTS]).toEqual(["smartafees11", "smart.ass", "smartatrader"]);
+  });
+
+  it("collects only open SAT positions on official accounts and skips forbidden pools", () => {
+    const rows = collectOfficialSatLpPositions(accounts);
+    expect(rows.map((r) => r.id).sort((a, b) => a - b)).toEqual([153128, 155666, 155692, 155700, 155741]);
+    expect(rows.find((r) => r.id === 155700)).toMatchObject({ pair: "SAT/USDC", sat: 500, owner: "smart.ass" });
+  });
+
+  it("sums locked SAT across official accounts and SAT pairs", () => {
+    const locked = officialLockedSatLps(accounts, [
+      { pos_id: 153128, unlockTime: 3118144759 },
+      { pos_id: 155666, unlockTime: 3118144086 },
+      { pos_id: 155700, unlockTime: 3118144086 },
+    ], now);
+    expect(locked.map((r) => r.id)).toEqual([153128, 155666, 155700]);
+    expect(locked[0]).toMatchObject({ owner: "smartafees11", pool: 12905, pair: "SAT/LEEF", sat: 6599380.6178, unlockTime: 3118144759 });
+    expect(locked[1]).toMatchObject({ owner: "smart.ass", pool: 12905, pair: "SAT/LEEF", sat: 10783, unlockTime: 3118144086 });
+    expect(locked[2]).toMatchObject({ owner: "smart.ass", pool: 13232, pair: "SAT/USDC", sat: 500 });
+    expect(lockedSatTotal(locked)).toBeCloseTo(6610663.6178, 4);
+  });
+
+  it("treats the swap.alcor locks table as authoritative when the API isUnlocked", () => {
+    const locked = officialLockedSatLps([
+      { owner: "smart.ass", positions: [
+        { id: 155666, pool: 12905, isLocked: false, lockedUntil: null, amountA: "1 LEEF", amountB: "10783.0000 SAT" },
+      ] },
+    ], [{ pos_id: 155666, unlockTime: 3118144086 }], now);
+    expect(locked).toHaveLength(1);
+    expect(locked[0].sat).toBe(10783);
+    expect(locked[0].unlockTime).toBe(3118144086);
+  });
+
+  it("ignores expired locks and unlocked SAT positions", () => {
+    const locked = officialLockedSatLps([
+      { owner: "smartafees11", positions: [
+        { id: 1, pool: 12905, isLocked: true, lockedUntil: now - 10, amountA: "1 LEEF", amountB: "100.0000 SAT" },
+        { id: 2, pool: 12905, isLocked: false, amountA: "1 LEEF", amountB: "200.0000 SAT" },
+        { id: 3, pool: 12925, isLocked: true, lockedUntil: now + 10, amountA: "1 WAX", amountB: "50.0000 SAT" },
+      ] },
+    ], [{ pos_id: 1, unlockTime: now - 10 }], now);
+    expect(locked.map((r) => r.id)).toEqual([3]);
+    expect(lockedSatTotal(locked)).toBe(50);
+  });
+
+  it("counts an isLocked position with no unlock timestamp", () => {
+    const locked = officialLockedSatLps([
+      { owner: "smartafees11", positions: [
+        { id: 9, pool: 12905, isLocked: true, amountA: "1 LEEF", amountB: "12.5000 SAT" },
+      ] },
+    ], [], now);
+    expect(locked).toEqual([expect.objectContaining({ id: 9, sat: 12.5, unlockTime: 0 })]);
+  });
+
+  it("uses the fetched account when a position omits owner", () => {
+    const rows = collectOfficialSatLpPositions([
+      { owner: "smart.ass", positions: [{ id: 155666, pool: 12905, amountA: "1 LEEF", amountB: "1.0000 SAT" }] },
+    ]);
+    expect(rows[0].owner).toBe("smart.ass");
   });
 });
 
