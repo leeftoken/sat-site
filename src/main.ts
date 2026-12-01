@@ -1,5 +1,5 @@
 import { classifyDataQuality, nextRefreshDelayMs, recordLastGoodRefresh, SAT_REFRESH_INTERVAL_MS } from "./status";
-import { amt, airdropTableHtml, AIRDROP_FROM, AIRDROP_PAGE_SIZE, bucketLines, dec, dedupeAirdropTransfers, esc, feePct, fmt, lpShare, paginateAirdrop, parseAirdropTransfers, planPrices, quorum, SAT_CONTRACT, satPools, sortAirdropTransfers, STAKE_BLOCKED, stakeBoundsHtml, summarizeAirdrop, tokenomics, tvl, usd, type AirdropTransfer, type BucketRow, type Plan, type Row } from "./lib";
+import { amt, airdropTableHtml, AIRDROP_FROM, AIRDROP_PAGE_SIZE, bucketLines, collectOfficialSatLpPositions, dec, dedupeAirdropTransfers, esc, feePct, fmt, lockedSatTotal, lpShare, officialLockedSatLps, OFFICIAL_LP_ACCOUNTS, paginateAirdrop, parseAirdropTransfers, planPrices, quorum, SAT_CONTRACT, satPools, sortAirdropTransfers, STAKE_BLOCKED, stakeBoundsHtml, summarizeAirdrop, tokenomics, tvl, usd, type AirdropTransfer, type AlcorLockRow, type BucketRow, type LpPositionInput, type OfficialLockedSatLp, type Plan, type Row } from "./lib";
 
 // wax.eosusa.io dropped (not answering, Nov 2026); waxsweden + eosdac added as tie-breakers.
 const NODES = ["https://wax.greymass.com", "https://api.waxsweden.org", "https://wax.eosphere.io", "https://wax.eosdac.io", "https://api.wax.alohaeos.com"];
@@ -7,7 +7,6 @@ const NODES = ["https://wax.greymass.com", "https://api.waxsweden.org", "https:/
 const HISTORY_NODES = ["https://api.waxsweden.org", "https://wax.eosdac.io", "https://wax.eosphere.io"];
 const ALCOR = "https://wax.alcor.exchange/api/v2";
 const POOL = 12905;
-const LOCK_POS = 153128;
 const AIRDROP_BUDGET = 10_000_000; // SAT issued to smartaadmin1 for the airdrop (tx cde3ce9c…)
 const SAT = SAT_CONTRACT;
 const REFRESH_MS = SAT_REFRESH_INTERVAL_MS;
@@ -100,12 +99,13 @@ document.getElementById("stake-blocked")!.textContent = STAKE_BLOCKED.join(", ")
 const NEWTAB = '<span class="sr-only"> (opens in a new tab)</span>';
 const ACCOUNTS: [string, string][] = [
   ["sattoken1111", "SAT token contract (eosio.token code)"],
-  ["smartatrader", "leeftrader contract: plans, splits, caps, LP lock"],
-  ["smartaadmin1", "SAT admin and issuer; verify the live authority threshold and signers on-chain. Sent the first SAT airdrop (remainder held here)."],
-  ["smartafees11", "Receives LP fees and owns position 153128; verify its live signer threshold on-chain."],
-  ["smartabot111", "Bot account with limited permission"],
-  ["smartavest11", "Vesting contract: treasury, team, LP and user-reward streams (claims are permissionless and pay only the fixed beneficiary)"],
+  ["smart.ass", "Project LP and SAT operations wallet: holds official SAT liquidity positions, including locked LPs"],
+  ["smartatrader", "leeftrader contract: plans, splits, caps, and LP positions"],
   ["smartastake1", "Staking and governance contract: stake, rewards, unstake cooldown, proposals"],
+  ["smartavest11", "Vesting contract: treasury, team, LP and user-reward streams (claims are permissionless and pay only the fixed beneficiary)"],
+  ["smartaadmin1", "SAT admin and issuer; verify the live authority threshold and signers on-chain. Sent the first SAT airdrop (remainder held here)."],
+  ["smartafees11", "Fee contract: receives LP fees and holds official SAT LP positions, including locked position 153128; verify its live signer threshold on-chain."],
+  ["smartabot111", "Bot account with limited permission"],
   ["smartadrop11", "Airdrop fund: 1.25M SAT staked in smartastake1; it can move only through a passed airdrop proposal"],
   ["leefmaincorp", "LEEF token contract"],
   ["swap.alcor", "Alcor CLMM: pools, swaps, lockpos"],
@@ -126,6 +126,25 @@ const label = (b: string) => LABEL[b] ?? b;
 interface Tok { quantity: number; symbol: string }
 interface Pool { priceB: number; fee: number; tokenA: Tok; tokenB: Tok; tvlUSD: number; volumeUSD24: number; volumeUSDWeek: number; volumeA24?: number; volumeAWeek?: number }
 
+function formatUnlock(unlockTime: number): string {
+  if (!unlockTime) return "Locked (unlock date not reported)";
+  return new Date(unlockTime * 1000).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+}
+
+function renderLockedLps(rows: OfficialLockedSatLp[]) {
+  const body = document.getElementById("lockedlps-body");
+  if (!body) return;
+  if (!rows.length) {
+    body.innerHTML = `<tr><td colspan="5">None found right now</td></tr>`;
+    return;
+  }
+  body.innerHTML = rows.map((r) => {
+    const owner = esc(r.owner);
+    const pair = esc(r.pair);
+    return `<tr><td>${r.id}</td><td><a href="https://wax.alcor.exchange/swap?pool=${r.pool}" target="_blank" rel="noopener">${pair} (${r.pool})${NEWTAB}</a></td><td><a href="https://waxblock.io/account/${encodeURIComponent(r.owner)}" target="_blank" rel="noopener"><code>${owner}</code>${NEWTAB}</a></td><td class="r">${fmt(r.sat, 4)}</td><td>${esc(formatUnlock(r.unlockTime))}</td></tr>`;
+  }).join("");
+}
+
 async function load() {
   const errs: string[] = [];
   singleSource = false;
@@ -135,13 +154,23 @@ async function load() {
 
   await Promise.all([
     run("token stats", async () => {
-      const [s, admin, inAlcor, vest, stake, pos] = await Promise.all([
+      const [s, admin, inAlcor, vest, stake, ...accountPositions] = await Promise.all([
         rpc<Record<string, { supply: string; max_supply: string }>>("/v1/chain/get_currency_stats", { code: SAT, symbol: "SAT" }),
         bal("smartaadmin1"), bal("swap.alcor"), bal("smartavest11"), bal("smartastake1"),
-        alcor<{ id: number; amountB: string; isLocked: boolean }[]>("/account/smartafees11/positions"),
+        ...OFFICIAL_LP_ACCOUNTS.map((owner) => alcor<LpPositionInput[]>(`/account/${encodeURIComponent(owner)}/positions`)),
       ]);
-      const lp = pos.find((p) => Number(p.id) === LOCK_POS);
-      const locked = lp && lp.isLocked ? amt(lp.amountB) : 0;
+      const accounts = OFFICIAL_LP_ACCOUNTS.map((owner, i) => ({
+        owner,
+        positions: Array.isArray(accountPositions[i]) ? accountPositions[i] as LpPositionInput[] : [],
+      }));
+      const officialIds = collectOfficialSatLpPositions(accounts).map((p) => p.id);
+      const lockRows = (await Promise.all(officialIds.map(async (id) => {
+        try { return (await rows("swap.alcor", "locks", "swap.alcor", { lower_bound: id, upper_bound: id })) as unknown as AlcorLockRow[]; }
+        catch { return [] as AlcorLockRow[]; }
+      }))).flat();
+      const lockedRows = officialLockedSatLps(accounts, lockRows);
+      const locked = lockedSatTotal(lockedRows);
+      renderLockedLps(lockedRows);
       const t = tokenomics(amt(s.SAT.supply), amt(s.SAT.max_supply), locked, admin);
       const otherPools = Math.max(0, inAlcor - locked);
       const holders = Math.max(0, t.other - otherPools - vest - stake);
@@ -152,14 +181,18 @@ async function load() {
       set("t-issued", `${fmt(t.issued)} SAT (${fmt(t.issuedPct, 1)}% of max)`);
       set("t-max", `${fmt(t.max)} SAT`);
       set("t-mintable", `${fmt(t.mintable)} SAT not issued yet. The configured issuer account can still mint up to the cap; its live authority threshold and signers must be verified independently.`);
-      set("t-pool", lp ? `${fmt(locked)} SAT in locked position ${LOCK_POS} (SAT/LEEF pool ${POOL})` : `Position ${LOCK_POS} not readable right now`);
+      set("t-pool", lockedRows.length ? `${fmt(locked, 4)} SAT across ${lockedRows.length} official locked position${lockedRows.length === 1 ? "" : "s"}` : "No official locked SAT LP positions readable right now");
       set("t-otherpools", `${fmt(otherPools)} SAT in other Alcor positions (not locked)`);
       set("t-locked", `${fmt(t.lockedPctMax, 1)}% of max supply · ${fmt(t.lockedPctIssued, 1)}% of issued supply`);
       set("t-admin", `${fmt(admin, 4)} SAT remaining in smartaadmin1 after the first airdrop`);
       set("t-vest", `${fmt(vest)} SAT still locked in the vesting contract smartavest11`);
       set("t-stake", `${fmt(stake)} SAT in the staking contract smartastake1 (stakes, cooling and reward pot)`);
       set("t-other", holders > 0 ? `${fmt(holders)} SAT (includes airdrop recipients)` : "None");
-      bars("issued", [["Locked LP (position " + LOCK_POS + ")", t.lockedPctMax], ["Other Alcor pools", t.max ? (otherPools / t.max) * 100 : 0], ["Vesting (smartavest11)", t.max ? (vest / t.max) * 100 : 0], ["Staking (smartastake1)", t.max ? (stake / t.max) * 100 : 0], ["Airdrop remainder (smartaadmin1)", t.max ? (admin / t.max) * 100 : 0], ["Other holders (incl. airdrop)", t.max ? (holders / t.max) * 100 : 0], ["Not issued (mintable)", t.max ? (t.mintable / t.max) * 100 : 0]]);
+      bars("issued", [["Locked LP (official positions)", t.lockedPctMax], ["Other Alcor pools", t.max ? (otherPools / t.max) * 100 : 0], ["Vesting (smartavest11)", t.max ? (vest / t.max) * 100 : 0], ["Staking (smartastake1)", t.max ? (stake / t.max) * 100 : 0], ["Airdrop remainder (smartaadmin1)", t.max ? (admin / t.max) * 100 : 0], ["Other holders (incl. airdrop)", t.max ? (holders / t.max) * 100 : 0], ["Not issued (mintable)", t.max ? (t.mintable / t.max) * 100 : 0]]);
+      const inMainPool = lockedRows.filter((r) => r.pool === POOL);
+      set("lock", inMainPool.length
+        ? inMainPool.map((r) => `Position ${r.id} locked with Alcor lockpos until ${formatUnlock(r.unlockTime)}; owned by ${r.owner}, so trading fees stay claimable`).join(" · ")
+        : "No official locked SAT LP in this pool right now");
     }),
     run("prices", async () => {
       const [l, w] = await Promise.all([alcor<{ usd_price: number; system_price: number }>("/tokens/leef-leefmaincorp"), alcor<{ usd_price: number }>("/tokens/wax-eosio.token")]);
@@ -185,13 +218,6 @@ async function load() {
         const [n, stars, un] = PLAN_INFO[id];
         return `<tr><td>${n}</td><td class="r">${stars}</td><td class="r">${usdt !== undefined ? fmt(usdt, 3) : "–"}</td><td class="r">${wax !== undefined ? fmt(wax) : "–"}</td><td>${un}</td></tr>`;
       }).join("");
-    }),
-    run("lock", async () => {
-      const l = (await rows("swap.alcor", "locks", "swap.alcor", { lower_bound: LOCK_POS, upper_bound: LOCK_POS })) as { pos_id: number; unlockTime: number }[];
-      const p = (await rows("swap.alcor", "positions", String(POOL), { lower_bound: LOCK_POS, upper_bound: LOCK_POS })) as { owner: string }[];
-      if (!l[0]) { set("lock", `Position ${LOCK_POS}: lock not found on-chain right now`); return; }
-      const d = new Date(l[0].unlockTime * 1000);
-      set("lock", `Position ${LOCK_POS} locked with Alcor lockpos until ${d.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}${p[0] ? `; owned by ${p[0].owner}, so trading fees stay claimable` : ""}`);
     }),
     run("stake contract", () => refreshStakeUi()),
   ]);

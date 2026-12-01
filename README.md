@@ -5,7 +5,7 @@ Live: https://sat-info.vercel.app
 Info site for SAT (Smart Ass Trading), the WAX token behind LEEF Trader — not Bitcoin satoshis. Vite + vanilla TypeScript, mobile-first, no backend.
 
 Live data is fetched in the browser every 60 s from public WAX RPC (greymass + waxsweden queried in parallel and compared; eosphere, eosdac and aloha break ties or stand in when one fails) and the Alcor API (both send `Access-Control-Allow-Origin: *`):
-`sattoken1111` stat, `smartaadmin1` SAT balance, Alcor pool 12905, `smartatrader` config/splits/plans and per-bucket balances (`buckets` is scoped by bucket name), LEEF and WAX prices, and the `swap.alcor` `locks` table (scope `swap.alcor`) for position 153128.
+`sattoken1111` stat, `smartaadmin1` SAT balance, Alcor pool 12905, every SAT@sattoken1111 Alcor pool, `smartatrader` config/splits/plans and per-bucket balances (`buckets` is scoped by bucket name), LEEF and WAX prices, official SAT LP positions on `smartafees11`, `smart.ass` and `smartatrader`, and the `swap.alcor` `locks` table (scope `swap.alcor`) for every official locked SAT position.
 
 The airdrop distribution table is loaded once from Hyperion history (`/v2/history/get_actions`) on waxsweden, eosdac, then eosphere. It lists irreversible `sattoken1111::transfer` actions from `smartaadmin1` whose memo starts with `SATDROP:20261108:v2:`.
 

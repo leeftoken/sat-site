@@ -62,6 +62,35 @@ describe("public copy", () => {
   });
 });
 
+  it("lists official SAT accounts including smart.ass and excludes personal wallets", () => {
+    expect(main).toMatch(/\["smart\.ass"/);
+    expect(main).toContain("https://waxblock.io/account/");
+    expect(html).toContain('id="accounts"');
+    for (const wallet of ["danishcrypto", "dustwizard42", "mywaxgallery", "skgaw.wam", "qu.ui.wam", "niftywarlord"]) {
+      expect(main).not.toMatch(new RegExp(`\\["${wallet.replace(".", "\\.")}"`));
+    }
+  });
+
+  it("uses only waxblock.io or Alcor for WAX and pool links, never wx.network or eosauthority", () => {
+    for (const text of [html, main, readme]) {
+      expect(text).not.toMatch(/wx\.network/i);
+      expect(text).not.toMatch(/eosauthority\.com/i);
+    }
+  });
+
+  it("shows 23.77M user rewards and both current official locked LP positions", () => {
+    expect(html).toMatch(/23\.77M SAT/);
+    expect(html).not.toMatch(/23\.75M SAT/);
+    expect(html).toMatch(/153128/);
+    expect(html).toMatch(/155666/);
+    expect(html).toMatch(/22 Oct 2068/);
+    expect(html).toContain('id="lockedlps"');
+    expect(html).toContain('href="#lockedlps">Locked LPs</a>');
+    expect(main).toContain("OFFICIAL_LP_ACCOUNTS");
+    expect(main).toContain("officialLockedSatLps");
+    expect(main).not.toMatch(/const LOCK_POS\s*=/);
+  });
+
 
 describe("dashboard navigation and live status controls", () => {
   const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
