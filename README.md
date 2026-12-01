@@ -20,7 +20,7 @@ The staking section on `#stake` is a wallet UI for the `smartastake` contract fr
 2. Framework: Vite (auto, `vercel.json` sets build `npm run build`, output `dist`). No env vars needed.
 3. Deploy. Every push to `main` redeploys; PRs get preview URLs.
 
-Content rules: no keys or secrets, never link t.me/leeftoken (community is https://t.me/leefmaincorp), contracts are unaudited — keep the not-financial-advice note. SAT is a WAX token, not Bitcoin satoshis. Only 20,000,000 of 100,000,000 SAT is issued. Share-card URLs assume https://sat-info.vercel.app.
+Content rules: no keys or secrets, never link t.me/leeftoken (community is https://t.me/leefmaincorp), contracts are unaudited — keep the not-financial-advice note. SAT is a WAX token, not Bitcoin satoshis. All 100,000,000 SAT was issued on 14 Nov 2026 (supply equals max supply), matching the live UI. Share-card URLs assume https://sat-info.vercel.app.
 
 ## Test and CI
     npm test        # vitest
