@@ -184,7 +184,7 @@ describe("satPools", () => {
       { id: 13234, fee: 10000, tokenA: t("WAXUSDT", "eth.token", 1), tokenB: t("SAT", "sattoken1111", 11) },
       { id: 13238, fee: 3000, tokenA: t("WAXWBTC", "eth.token", 1), tokenB: t("SAT", "sattoken1111", 1) },
     ], "sattoken1111");
-    expect(r.map((p) => p.id)).toEqual([2, 1]);
+    expect(r.map((p) => p.id)).toEqual([2, 13234, 1, 13238]);
     expect(r[0]).toMatchObject({ pair: "SAT/USDC", sat: 50, other: 1, otherSym: "USDC" });
   });
 });
@@ -223,9 +223,9 @@ describe("official locked SAT LPs", () => {
     expect([...OFFICIAL_LP_ACCOUNTS]).toEqual(["smartafees11", "smart.ass", "smartatrader"]);
   });
 
-  it("collects only open SAT positions on official accounts and skips forbidden pools", () => {
+  it("collects only open SAT positions on official accounts, including 13234 and 13238", () => {
     const rows = collectOfficialSatLpPositions(accounts);
-    expect(rows.map((r) => r.id).sort((a, b) => a - b)).toEqual([153128, 155666, 155692, 155700, 155741]);
+    expect(rows.map((r) => r.id).sort((a, b) => a - b)).toEqual([132340, 132380, 153128, 155666, 155692, 155700, 155741]);
     expect(rows.find((r) => r.id === 155700)).toMatchObject({ pair: "SAT/USDC", sat: 500, owner: "smart.ass" });
   });
 
@@ -235,11 +235,13 @@ describe("official locked SAT LPs", () => {
       { pos_id: 155666, unlockTime: 3118144086 },
       { pos_id: 155700, unlockTime: 3118144086 },
     ], now);
-    expect(locked.map((r) => r.id)).toEqual([153128, 155666, 155700]);
+    expect(locked.map((r) => r.id)).toEqual([153128, 155666, 155700, 132340, 132380]);
     expect(locked[0]).toMatchObject({ owner: "smartafees11", pool: 12905, pair: "SAT/LEEF", sat: 6599380.6178, unlockTime: 3118144759 });
     expect(locked[1]).toMatchObject({ owner: "smart.ass", pool: 12905, pair: "SAT/LEEF", sat: 10783, unlockTime: 3118144086 });
     expect(locked[2]).toMatchObject({ owner: "smart.ass", pool: 13232, pair: "SAT/USDC", sat: 500 });
-    expect(lockedSatTotal(locked)).toBeCloseTo(6610663.6178, 4);
+    expect(locked[3]).toMatchObject({ owner: "smart.ass", pool: 13234, pair: "SAT/WAXUSDT", sat: 99 });
+    expect(locked[4]).toMatchObject({ owner: "smart.ass", pool: 13238, pair: "SAT/WAXWBTC", sat: 88 });
+    expect(lockedSatTotal(locked)).toBeCloseTo(6610850.6178, 4);
   });
 
   it("treats the swap.alcor locks table as authoritative when the API isUnlocked", () => {

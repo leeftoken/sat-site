@@ -121,16 +121,10 @@ export interface PoolTok { quantity: number; symbol: string; contract: string }
 export interface SatPoolRow { id: number; pair: string; fee: number; sat: number; other: number; otherSym: string }
 /** Official wallets that may hold project SAT LP positions. */
 export const OFFICIAL_LP_ACCOUNTS = ["smartafees11", "smart.ass", "smartatrader"] as const;
-/** Alcor pool ids that must never be treated as official SAT liquidity. */
-export const FORBIDDEN_SAT_POOL_IDS = [13234, 13238] as const;
-export function isForbiddenSatPool(id: number): boolean {
-  return (FORBIDDEN_SAT_POOL_IDS as readonly number[]).includes(Number(id));
-}
-
-/** Every Alcor pool that has SAT (by contract, not ticker) on either side, biggest SAT reserve first. Forbidden pools are omitted. */
+/** Every Alcor pool that has SAT (by contract, not ticker) on either side, biggest SAT reserve first. */
 export function satPools(pools: { id: number; fee: number; tokenA: PoolTok; tokenB: PoolTok }[], satContract: string): SatPoolRow[] {
   return pools
-    .filter((p) => (p.tokenA.contract === satContract || p.tokenB.contract === satContract) && !isForbiddenSatPool(Number(p.id)))
+    .filter((p) => p.tokenA.contract === satContract || p.tokenB.contract === satContract)
     .map((p) => {
       const satIsA = p.tokenA.contract === satContract;
       const s = satIsA ? p.tokenA : p.tokenB, o = satIsA ? p.tokenB : p.tokenA;
@@ -177,7 +171,7 @@ export function satPairFromPosition(amountA?: string, amountB?: string): string 
   return other ? `SAT/${other}` : "SAT";
 }
 
-/** Open SAT@sattoken1111 positions on official LP accounts, excluding forbidden pools. */
+/** Open SAT@sattoken1111 positions on official LP accounts (including 13234 and 13238). */
 export function collectOfficialSatLpPositions(accounts: { owner: string; positions: LpPositionInput[] }[]): OfficialSatLpPosition[] {
   const out: OfficialSatLpPosition[] = [];
   const seen = new Set<number>();
@@ -186,7 +180,7 @@ export function collectOfficialSatLpPositions(accounts: { owner: string; positio
       const id = Number(p.id);
       const pool = Number(p.pool);
       if (!Number.isFinite(id) || p.closed) continue;
-      if (!Number.isFinite(pool) || isForbiddenSatPool(pool)) continue;
+      if (!Number.isFinite(pool)) continue;
       if (!hasSatAsset(p.amountA, p.amountB)) continue;
       if (seen.has(id)) continue;
       seen.add(id);
