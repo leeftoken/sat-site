@@ -86,6 +86,7 @@ let api: WaxApi;
 let kit: SessionKit | undefined;
 let session: Session | undefined;
 let state: StakeState = { hash: "", agreed: 0, asked: 0, inited: false, config: null, stake: null, stakeOwner: "", novote: false, walletSat: 0n };
+let refreshGen = 0;
 let countdownTimer: ReturnType<typeof setInterval> | undefined;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null;
@@ -185,6 +186,22 @@ function actor(): string {
   return session ? String(session.actor) : "";
 }
 
+function requireWallet(name: string) {
+  if (actor() !== name) throw new Error("Wallet changed. Action cancelled.");
+}
+
+function mineStake(): StakeRow | null {
+  return actor() && state.stakeOwner === actor() ? state.stake : null;
+}
+
+function mineWallet(): bigint {
+  return actor() && state.stakeOwner === actor() ? state.walletSat : 0n;
+}
+
+function mineNovote(): boolean {
+  return !!(actor() && state.stakeOwner === actor() && state.novote);
+}
+
 function toast(ok: boolean, text: string, txid?: string) {
   const el = $("stake-toast");
   if (!el) return;
@@ -208,9 +225,10 @@ function cooldownLabel(): string {
 }
 
 function renderCountdown() {
-  const cooling = state.stake?.unstake_amount ?? 0n;
-  const ready = state.stake?.unstake_ready ?? 0;
-  const voteLock = state.stake?.vote_lock_until ?? 0;
+  const st = mineStake();
+  const cooling = st?.unstake_amount ?? 0n;
+  const ready = st?.unstake_ready ?? 0;
+  const voteLock = st?.vote_lock_until ?? 0;
   const now = nowSec();
 
   if (cooling > 0n && ready > now) {
@@ -236,12 +254,14 @@ function renderCountdown() {
 function updateButtons() {
   const sign = canSign();
   const name = actor();
+  const st = mineStake();
+  const walletSat = mineWallet();
   const airdrop = isAirdropAccount(name, state.config);
   const stakeAmt = parseSatInput(($("stake-amount") as HTMLInputElement | null)?.value ?? "");
   const unstakeAmt = parseSatInput(($("unstake-amount") as HTMLInputElement | null)?.value ?? "");
-  const claimable = state.config && state.stake ? claimableUnits(state.stake, state.config) : 0n;
-  const staked = state.stake?.amount ?? 0n;
-  const cooling = state.stake?.unstake_amount ?? 0n;
+  const claimable = state.config && st ? claimableUnits(st, state.config) : 0n;
+  const staked = st?.amount ?? 0n;
+  const cooling = st?.unstake_amount ?? 0n;
 
   const stakeBtn = $("stake-submit") as HTMLButtonElement | null;
   const unstakeBtn = $("unstake-submit") as HTMLButtonElement | null;
@@ -249,17 +269,17 @@ function updateButtons() {
   const claimBtn = $("claim-submit") as HTMLButtonElement | null;
   const compoundBtn = $("compound-submit") as HTMLButtonElement | null;
 
-  const stakeOk = sign && !!name && stakeAmt !== null && stakeAmt > 0n && stakeAmt <= state.walletSat;
+  const stakeOk = sign && !!name && stakeAmt !== null && stakeAmt > 0n && stakeAmt <= walletSat;
   const unstakeOk = sign && !!name && unstakeAmt !== null && canUnstake({
     amount: unstakeAmt <= staked ? unstakeAmt : 0n,
     nowSec: nowSec(),
-    voteLockUntil: state.stake?.vote_lock_until ?? 0,
+    voteLockUntil: st?.vote_lock_until ?? 0,
     isAirdrop: airdrop,
   });
   const withdrawOk = sign && !!name && canWithdraw({
     cooling,
     nowSec: nowSec(),
-    ready: state.stake?.unstake_ready ?? 0,
+    ready: st?.unstake_ready ?? 0,
     isAirdrop: airdrop,
   });
   const claimOk = sign && !!name && canClaim({ claimable, isAirdrop: airdrop });
@@ -275,7 +295,7 @@ function updateButtons() {
         ? "Connect a wallet first."
         : stakeAmt === null || stakeAmt <= 0n
           ? "Enter a positive SAT amount."
-          : stakeAmt > state.walletSat
+          : stakeAmt > walletSat
             ? "That is more SAT than this wallet holds."
             : "This sends SAT to the staking contract. It is not a CEX deposit.";
   }
@@ -285,13 +305,13 @@ function updateButtons() {
       ? "Signing is disabled until the on-chain code hash matches the published contract."
       : airdrop
         ? "The airdrop fund cannot unstake from this page."
-        : (state.stake?.vote_lock_until ?? 0) > nowSec()
+        : (st?.vote_lock_until ?? 0) > nowSec()
           ? "Unstake is locked while your vote is open."
           : "A new unstake restarts the cooldown for the whole cooling balance.";
   }
   if (withdrawBtn) {
     withdrawBtn.disabled = !withdrawOk;
-    const ready = state.stake?.unstake_ready ?? 0;
+    const ready = st?.unstake_ready ?? 0;
     withdrawBtn.title = withdrawOk
       ? "Withdraw SAT that has finished cooling."
       : cooling > 0n && ready > nowSec()
@@ -352,7 +372,7 @@ function renderBalances() {
   const name = actor();
   const live = canSign();
   const dash = "—";
-  setText("stake-wallet", name ? `${formatSat(state.walletSat)} SAT` : dash);
+  setText("stake-wallet", name ? `${formatSat(mineWallet())} SAT` : dash);
   if (!live || !state.config) {
     setText("stake-staked", dash);
     setText("stake-claimable", dash);
@@ -370,7 +390,7 @@ function renderBalances() {
     updateButtons();
     return;
   }
-  const st = state.stake;
+  const st = mineStake();
   const cfg = state.config;
   const staked = st?.amount ?? 0n;
   const claimable = st ? claimableUnits(st, cfg) : 0n;
@@ -386,7 +406,7 @@ function renderBalances() {
   const novote = $("stake-novote-note");
   if (novote) {
     const drop = isAirdropAccount(name, cfg);
-    novote.hidden = !(state.novote || drop);
+    novote.hidden = !(mineNovote() || drop);
     novote.textContent = drop
       ? "This account is the airdrop fund. It cannot unstake, withdraw, or claim from this page."
       : "This account is marked novote. You can still stake and claim, but this stake does not vote.";
@@ -401,6 +421,7 @@ function renderAll() {
 }
 
 function clearAccountState() {
+  refreshGen += 1;
   state.stake = null;
   state.stakeOwner = "";
   state.novote = false;
@@ -408,37 +429,36 @@ function clearAccountState() {
 }
 
 async function refreshOnChain(): Promise<void> {
+  const gen = ++refreshGen;
+  const name = actor();
+  const still = () => gen === refreshGen && actor() === name;
+
   const hashQ = await fetchCodeHash();
   state.hash = hashQ.value;
   state.agreed = hashQ.agreed;
   state.asked = hashQ.asked;
   state.error = undefined;
 
-  const name = actor();
-  if (name !== state.stakeOwner) {
-    state.stake = null;
-    state.novote = false;
-    state.walletSat = 0n;
-    state.stakeOwner = name;
-  }
-
+  let walletSat = 0n;
   if (name) {
     try {
       const bals = await api.rpc<string[]>("/v1/chain/get_currency_balance", { code: SAT_CONTRACT, account: name, symbol: "SAT" });
-      state.walletSat = bals[0] ? parseSatInput(bals[0].replace(/ SAT$/, "")) ?? 0n : 0n;
+      walletSat = bals[0] ? parseSatInput(bals[0].replace(/ SAT$/, "")) ?? 0n : 0n;
     } catch {
-      state.walletSat = 0n;
-      state.error = "wallet balance";
+      walletSat = 0n;
+      if (still()) state.error = "wallet balance";
     }
-  } else {
-    state.walletSat = 0n;
   }
 
   if (!(stakeCodeLive(state.hash) && state.agreed >= 2)) {
     state.inited = false;
     state.config = null;
-    state.stake = null;
-    state.novote = false;
+    if (still()) {
+      state.stake = null;
+      state.novote = false;
+      state.walletSat = walletSat;
+      state.stakeOwner = name;
+    }
     renderAll();
     return;
   }
@@ -451,12 +471,21 @@ async function refreshOnChain(): Promise<void> {
     ]);
     state.config = parseConfig(configs[0]);
     state.inited = !!state.config;
-    state.stake = name ? parseStake(stakes[0]) : null;
-    state.novote = name ? novotes.length > 0 : false;
-    state.stakeOwner = name;
+    if (still()) {
+      state.walletSat = walletSat;
+      state.stake = name ? parseStake(stakes[0]) : null;
+      state.novote = name ? novotes.length > 0 : false;
+      state.stakeOwner = name;
+    }
   } catch {
-    // Keep last good contract config. Per-account rows stay only if they still belong to this wallet.
-    if (state.stakeOwner !== name) clearAccountState();
+    if (still()) {
+      state.walletSat = walletSat;
+      state.stakeOwner = name;
+      if (!name) {
+        state.stake = null;
+        state.novote = false;
+      }
+    }
   }
   renderAll();
 }
@@ -528,9 +557,12 @@ async function transact(
     throw new Error("Signing is disabled: the on-chain code hash does not match the published contract.");
   }
   if (!state.inited) {
-    const signed = await loadStakeForSigning(actor());
+    const name = actor();
+    const signed = await loadStakeForSigning(name);
+    requireWallet(name);
     state.config = signed.config;
     state.stake = signed.stake;
+    state.stakeOwner = name;
     state.inited = true;
   }
   if (!canSign()) {
@@ -617,12 +649,12 @@ export async function initStake(wax: WaxApi): Promise<void> {
   $("unstake-amount")?.addEventListener("input", updateButtons);
   $("stake-max")?.addEventListener("click", () => {
     const input = $("stake-amount") as HTMLInputElement | null;
-    if (input) input.value = formatSat(state.walletSat).replace(/,/g, "");
+    if (input) input.value = formatSat(mineWallet()).replace(/,/g, "");
     updateButtons();
   });
   $("unstake-max")?.addEventListener("click", () => {
     const input = $("unstake-amount") as HTMLInputElement | null;
-    if (input) input.value = formatSat(state.stake?.amount ?? 0n).replace(/,/g, "");
+    if (input) input.value = formatSat(mineStake()?.amount ?? 0n).replace(/,/g, "");
     updateButtons();
   });
   $("stake-submit")?.addEventListener("click", async () => {
@@ -638,7 +670,7 @@ export async function initStake(wax: WaxApi): Promise<void> {
     try {
       const units = parseSatInput(($("unstake-amount") as HTMLInputElement).value);
       if (units === null || units <= 0n) return;
-      const ok = await confirmUnstake(units, state.stake?.unstake_amount ?? 0n);
+      const ok = await confirmUnstake(units, mineStake()?.unstake_amount ?? 0n);
       if (!ok) return;
       await transact(unstakeAction(actor(), units), `Started unstake of ${formatSat(units)} SAT`);
     } catch (e) {
@@ -664,6 +696,7 @@ export async function initStake(wax: WaxApi): Promise<void> {
       const name = actor();
       if (!name) return;
       const signed = await loadStakeForSigning(name);
+      requireWallet(name);
       state.config = signed.config;
       state.stake = signed.stake;
       state.stakeOwner = name;
@@ -671,7 +704,7 @@ export async function initStake(wax: WaxApi): Promise<void> {
       renderAll();
       const airdrop = isAirdropAccount(name, signed.config);
       if (airdrop) {
-        if (actor() !== name) throw new Error("Wallet changed. Compound cancelled.");
+        requireWallet(name);
         await transact(compoundAction(STAKE_AIRDROP_ACCOUNT), "Compounded airdrop fund rewards");
         return;
       }
@@ -682,7 +715,7 @@ export async function initStake(wax: WaxApi): Promise<void> {
       }
       const ok = await confirmCompound(claimable);
       if (!ok) return;
-      if (actor() !== name) throw new Error("Wallet changed. Compound cancelled.");
+      requireWallet(name);
       await transact(stakerCompoundActions(name, claimable), `Compounded ${formatSat(claimable)} SAT`);
     } catch (e) {
       toast(false, e instanceof Error ? e.message : "Compound failed.");
