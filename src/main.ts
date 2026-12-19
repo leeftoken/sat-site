@@ -4,6 +4,7 @@ import {
   collectOfficialSatLpPositions, CORE_HASH_ACCOUNTS, dec, dedupeAirdropTransfers, esc, estimatedAprPct,
   feePct, fmt, formatSat, FLYWHEEL_SPLIT_ORDER, isOfficialPublicAccount,   livePlanRows, lockedSatTotal,
   lpShare, officialLockedSatLps, OFFICIAL_LP_ACCOUNTS, paginateAirdrop, parseAirdropTransfers, parseVestStream,
+  pickLockedPosition,
   quorum, rankStakers, SAT_CONTRACT, satPools, shortHash, sortAirdropTransfers, splitPctMap,
   STAKE_ACCOUNT, STAKE_AIRDROP_ACCOUNT, STAKE_BLOCKED, STAKE_CODE_SHA256, stakeBoundsHtml, summarizeAirdrop,
   toInt, tokenomics, tvl, usd, vestAnnualUnits, vestProgress, waxblockAccount, WAX_RPC_NODES,
@@ -137,7 +138,7 @@ function renderDataStatus(announce = false) {
     ? ` · failed: ${lastLoadErrors.join(", ")}`
     : lastLoadSingleSource
       ? " · at least one WAX read had only single-node confirmation"
-      : " · WAX quorum + Alcor";
+      : " · WAX RPC + Alcor (display) · 2-node quorum for signing";
   const ageText = ageMs == null
     ? lastAttemptAt > 0 ? " · no complete refresh has succeeded yet" : ""
     : ` · last complete update ${new Date(lastGoodLoadAt).toLocaleTimeString()} · ${Math.max(0, Math.floor(ageMs / 1_000))}s ago`;
@@ -271,7 +272,7 @@ const FW_COPY: Record<string, { kicker: string; title: string; acct: string; bod
   },
 };
 
-function showFlyNode(id: string) {
+function showFlyNode(id: string, scroll = false) {
   const n = FW_COPY[id];
   const panel = document.getElementById("flywheel-detail");
   if (!n || !panel) return;
@@ -289,14 +290,14 @@ function showFlyNode(id: string) {
     a.href = waxblockAccount(n.acct);
     a.innerHTML = `Verify ${esc(n.acct)} on WAXBlock${NEWTAB_A}`;
   }
-  if (window.matchMedia("(max-width: 720px)").matches) {
+  if (scroll && window.matchMedia("(max-width: 720px)").matches) {
     panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 }
 
 document.getElementById("flywheel-stage")?.addEventListener("click", (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLElement>(".fn");
-  if (btn?.dataset.node) showFlyNode(btn.dataset.node);
+  if (btn?.dataset.node) showFlyNode(btn.dataset.node, true);
 });
 document.getElementById("flywheel-stage")?.addEventListener("pointerover", (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLElement>(".fn");
@@ -437,6 +438,11 @@ function prettyAsset(q: string): string {
   return Number.isFinite(n) ? `${fmt(n, 4)} ${s}` : q;
 }
 
+function feeRecipientLabel(name: string): string {
+  if (!name) return "–";
+  return isOfficialPublicAccount(name) ? acctLink(name) : "live fee_recipient";
+}
+
 function renderFeeProof(pos: LpPositionInput | undefined, feeRecipient: string, dests: string[]) {
   if (pos) {
     const a = pos.amountA ? prettyAsset(pos.amountA) : "–";
@@ -444,12 +450,17 @@ function renderFeeProof(pos: LpPositionInput | undefined, feeRecipient: string, 
     set("fee-pos", `pos#${pos.id} · pool ${pos.pool}`);
     set("fee-bal", `${a} + ${b}`);
     set("fee-unlock", formatUnlock(Number(pos.lockedUntil ?? 0)));
+  } else {
+    set("fee-pos", "pos#153128 · pool 12905");
+    set("fee-bal", "–");
+    set("fee-unlock", "Not a live locked SAT LP right now");
   }
-  const fwd = dests.includes("smartafees11") || feeRecipient === "smartafees11"
-    ? `${acctLink("smartatrader")} collectfees pays ${acctLink("smartafees11")} (live fee_recipient). Fees stay claimable on the locked position.`
-    : `Live fee_recipient: ${esc(feeRecipient || "–")}`;
+  const recip = feeRecipientLabel(feeRecipient);
+  const destLine = dests.length
+    ? `Payout dests: ${dests.map((n) => isOfficialPublicAccount(n) ? acctLink(n) : "official dest").join(", ")}. `
+    : "";
   const el = document.querySelector('[data-k="fee-fwd"]');
-  if (el) el.innerHTML = fwd;
+  if (el) el.innerHTML = `${destLine}${acctLink("smartatrader")} collectfees pays ${recip} (live fee_recipient). Fees stay claimable on the locked position.`;
 }
 
 interface Tok { quantity: number; symbol: string }
@@ -496,6 +507,10 @@ async function load() {
   const run = async (name: string, f: () => Promise<void>) => { try { await f(); } catch { errs.push(name); } };
   let leefUsd = 0;
   let splitRows: { bucket: string; bps: number }[] = [];
+  let feeProofPos: LpPositionInput | undefined;
+  let feeRecipient = "";
+  let destNames: string[] = [];
+  const paintFeeProof = () => renderFeeProof(feeProofPos, feeRecipient, destNames);
 
   await Promise.all([
     run("token stats", async () => {
@@ -543,8 +558,8 @@ async function load() {
       set("cmd-locked", fmt(locked, 1));
       set("cmd-staked", fmt(stake, 1));
       set("cmd-stat", `${fmt(t.issued)} issued / ${fmt(t.max)} max · issuer smartaadmin1`);
-      const feesPos = accounts.find((a) => a.owner === "smartafees11")?.positions.find((p) => Number(p.id) === 153128);
-      renderFeeProof(feesPos, "smartafees11", ["smartafees11"]);
+      feeProofPos = pickLockedPosition(accounts, lockedRows, 153128, "smartafees11");
+      paintFeeProof();
     }),
     run("prices", async () => {
       const [l, w] = await Promise.all([alcor<{ usd_price: number; system_price: number }>("/tokens/leef-leefmaincorp"), alcor<{ usd_price: number }>("/tokens/wax-eosio.token")]);
@@ -559,6 +574,8 @@ async function load() {
       telemetry.paused = !!c.paused;
       telemetry.caps = caps;
       telemetry.gov = c.gov ? String(c.gov) : "not set";
+      feeRecipient = c.fee_recipient ? String(c.fee_recipient) : "";
+      paintFeeProof();
       set("config", `${c.paused ? "Paused" : "Not paused"}; per-action cap ${c.max_in_bps / 100}%, daily cap ${c.daily_cap_bps / 100}%`);
       set("caps", caps);
       set("cmd-gov", c.gov ? `${c.gov} (setgov live)` : "setgov empty");
@@ -633,9 +650,14 @@ async function load() {
       set("cmd-votable", `${formatSat(votable)} SAT`);
       const dropAmt = dropStake[0] ? toInt((dropStake[0] as Row).amount ?? 0) : 0n;
       set("cmd-drop", `${formatSat(dropAmt)} SAT staked (novote) · wallet ${fmt(dropBal, 4)} SAT`);
+      const novote = [
+        ...novoteRows.map((r) => String(r.account ?? "")).filter(Boolean),
+        STAKE_AIRDROP_ACCOUNT,
+      ];
       const ranked = rankStakers(
         stakeRows.map((r) => ({ owner: String(r.owner ?? ""), amount: toInt(r.amount ?? 0) })),
-        totalStaked,
+        votable,
+        { novote },
       );
       renderGov({
         paused: telemetry.paused,
@@ -646,7 +668,7 @@ async function load() {
         approvalBps: cfg ? Number(cfg.approval_bps ?? 0) : undefined,
         threshold: cfg ? toInt(cfg.proposal_threshold ?? 0) : undefined,
         proposals: propRows.filter((p) => Number(p.status ?? 0) === 1).length,
-        novote: novoteRows.map((r) => String(r.account ?? "")).filter(Boolean),
+        novote: [...new Set(novote)],
         ranked,
         votable: `${formatSat(votable)} SAT`,
       });
@@ -655,9 +677,9 @@ async function load() {
       const now = Math.floor(Date.now() / 1000);
       const subs = await allRows("smartatrader", "subs");
       const active = subs.filter((s) => subExpirySec(s) > now).length;
-      telemetry.subs = active || subs.length;
-      set("cmd-subs", `${fmt(telemetry.subs)} active (${fmt(subs.length)} rows)`);
-      set("fw-subs", `${fmt(telemetry.subs)} live`);
+      telemetry.subs = active;
+      set("cmd-subs", `${fmt(active)} active (${fmt(subs.length)} rows)`);
+      set("fw-subs", `${fmt(active)} live`);
     }),
     run("stake contract", () => refreshStakeUi()),
   ]);
@@ -715,11 +737,8 @@ async function load() {
       }).join("") || `<tr><td colspan="5">None found</td></tr>`;
     }
     setId("gov-pools", ids.length ? `${ids.length} pools: ${ids.join(", ")}` : "—");
-    const destNames = dests.map((d) => String(d.account ?? "")).filter(Boolean);
-    const feeEl = document.querySelector('[data-k="fee-fwd"]');
-    if (feeEl && destNames.length) {
-      feeEl.innerHTML = `Payout dests: ${destNames.map((n) => isOfficialPublicAccount(n) ? acctLink(n) : "official dest").join(", ")}. collectfees → fee_recipient ${acctLink("smartafees11")}.`;
-    }
+    destNames = dests.map((d) => String(d.account ?? "")).filter(Boolean);
+    paintFeeProof();
   });
 
   setId("gov-paused", telemetry.paused ? "YES" : "No");

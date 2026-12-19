@@ -242,6 +242,20 @@ export function officialLockedSatLps(
   return out.sort((a, b) => b.sat - a.sat || a.id - b.id);
 }
 
+/** Position 153128 (or any id) only if it is still an open, currently locked official SAT LP. */
+export function pickLockedPosition(
+  accounts: { owner: string; positions: LpPositionInput[] }[],
+  locked: OfficialLockedSatLp[],
+  id: number,
+  owner: string,
+): LpPositionInput | undefined {
+  const lock = locked.find((r) => r.id === id && r.owner === owner);
+  if (!lock) return undefined;
+  const pos = accounts.find((a) => a.owner === owner)?.positions.find((p) => Number(p.id) === id);
+  if (!pos || pos.closed) return undefined;
+  return { ...pos, owner, isLocked: true, lockedUntil: lock.unlockTime };
+}
+
 export function lockedSatTotal(rows: { sat: number }[]): number {
   return rows.reduce((a, r) => a + r.sat, 0);
 }
@@ -693,16 +707,18 @@ export interface RankedStaker {
 
 export function rankStakers(
   rows: { owner: string; amount: bigint }[],
-  totalStaked: bigint,
-  limit = 8,
+  totalVotable: bigint,
+  opts: { limit?: number; novote?: Iterable<string> } = {},
 ): RankedStaker[] {
+  const limit = opts.limit ?? 8;
+  const novote = new Set(opts.novote ?? []);
   return [...rows]
-    .filter((r) => r.amount > 0n)
+    .filter((r) => r.amount > 0n && !novote.has(r.owner))
     .sort((a, b) => (a.amount < b.amount ? 1 : a.amount > b.amount ? -1 : a.owner.localeCompare(b.owner)))
     .slice(0, limit)
     .map((r) => {
       const { official, label } = stakeDisplayName(r.owner);
-      return { owner: official ? r.owner : "", amount: r.amount, official, label, share: poolSharePct(r.amount, totalStaked) };
+      return { owner: official ? r.owner : "", amount: r.amount, official, label, share: poolSharePct(r.amount, totalVotable) };
     });
 }
 

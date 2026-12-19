@@ -426,9 +426,9 @@ async function refreshOnChain(): Promise<void> {
   if (stakeCodeLive(state.hash) && state.agreed >= 2) {
     try {
       const [configs, stakes, novotes] = await Promise.all([
-        api.rows(STAKE_ACCOUNT, "config", STAKE_ACCOUNT),
-        name ? api.rows(STAKE_ACCOUNT, "stakes", STAKE_ACCOUNT, { lower_bound: name, upper_bound: name, limit: 1 }) : Promise.resolve([]),
-        name ? api.rows(STAKE_ACCOUNT, "novote", STAKE_ACCOUNT, { lower_bound: name, upper_bound: name, limit: 1 }) : Promise.resolve([]),
+        quorumRows("config"),
+        name ? quorumRows("stakes", { lower_bound: name, upper_bound: name, limit: 1 }) : Promise.resolve([]),
+        name ? quorumRows("novote", { lower_bound: name, upper_bound: name, limit: 1 }) : Promise.resolve([]),
       ]);
       state.config = parseConfig(configs[0]);
       state.inited = !!state.config;

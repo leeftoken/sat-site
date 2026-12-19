@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { airdropTableHtml, AIRDROP_MEMO_PREFIX, AIRDROP_PAGE_SIZE, bucketLines, canon, collectOfficialSatLpPositions, dec, dedupeAirdropTransfers, esc, feePct, lockedSatTotal, lpShare, officialLockedSatLps, OFFICIAL_LP_ACCOUNTS, paginateAirdrop, parseAirdropTransfers, planPrices, quorum, sortAirdropTransfers, summarizeAirdrop, tokenomics, tvl, usd } from "../src/lib";
-import { accIncrease, airdropWithinCap, approvalReached, claimableUnits, classifyStakeMemo, formatSat, join128, limitsError, parseSatInput, pendingReward, quorumReached, requireQuorum, signingAllowed, splitError, STAKE_CODE_SHA256, STAKE_SCALE, stakeBoundsHtml, stakeCodeLive, stakeCodeNote, stakeTransferAction, unstakeAction, claimAction, withdrawAction, SAT_CONTRACT, STAKE_ACCOUNT, STAKE_AIRDROP_ACCOUNT, canClaim, canCompound, canCompoundAirdrop, canUnstake, canWithdraw, compoundAction, stakerCompoundActions, vestProgress, estimatedAprPct, vestAnnualUnits, rankStakers, stakeDisplayName, livePlanRows, codeHashKind, shortHash, WAX_RPC_NODES } from "../src/lib";
+import { accIncrease, airdropWithinCap, approvalReached, claimableUnits, classifyStakeMemo, formatSat, join128, limitsError, parseSatInput, pendingReward, pickLockedPosition, quorumReached, requireQuorum, signingAllowed, splitError, STAKE_CODE_SHA256, STAKE_SCALE, stakeBoundsHtml, stakeCodeLive, stakeCodeNote, stakeTransferAction, unstakeAction, claimAction, withdrawAction, SAT_CONTRACT, STAKE_ACCOUNT, STAKE_AIRDROP_ACCOUNT, canClaim, canCompound, canCompoundAirdrop, canUnstake, canWithdraw, compoundAction, stakerCompoundActions, vestProgress, estimatedAprPct, vestAnnualUnits, rankStakers, stakeDisplayName, livePlanRows, codeHashKind, shortHash, WAX_RPC_NODES } from "../src/lib";
 
 describe("usd", () => {
   it("never uses scientific notation", () => {
@@ -276,6 +276,20 @@ describe("official locked SAT LPs", () => {
     expect(locked).toEqual([expect.objectContaining({ id: 9, sat: 12.5, unlockTime: 0 })]);
   });
 
+  it("only picks pos 153128 when it is still an open locked SAT LP", () => {
+    const locked = officialLockedSatLps(accounts, [{ pos_id: 153128, unlockTime: 3118144759 }], now);
+    const hit = pickLockedPosition(accounts, locked, 153128, "smartafees11");
+    expect(hit).toMatchObject({ id: 153128, isLocked: true, closed: false });
+    expect(pickLockedPosition(accounts, [], 153128, "smartafees11")).toBeUndefined();
+    const closed = pickLockedPosition(
+      [{ owner: "smartafees11", positions: [{ id: 153128, pool: 12905, closed: true, isLocked: true, amountB: "1 SAT" }] }],
+      [{ id: 153128, owner: "smartafees11", pool: 12905, pair: "SAT/LEEF", sat: 1, unlockTime: now + 10 }],
+      153128,
+      "smartafees11",
+    );
+    expect(closed).toBeUndefined();
+  });
+
   it("uses the fetched account when a position omits owner", () => {
     const rows = collectOfficialSatLpPositions([
       { owner: "smart.ass", positions: [{ id: 155666, pool: 12905, amountA: "1 LEEF", amountB: "1.0000 SAT" }] },
@@ -448,10 +462,11 @@ describe("staker privacy", () => {
     const ranked = rankStakers([
       { owner: "smartadrop11", amount: 100n },
       { owner: "alice.wam", amount: 50n },
-    ], 150n);
-    expect(ranked.map((r) => r.label)).toEqual(["smartadrop11", "Private staker"]);
-    expect(ranked[1].owner).toBe("");
-    expect(ranked[1].official).toBe(false);
+    ], 50n, { novote: ["smartadrop11"] });
+    expect(ranked.map((r) => r.label)).toEqual(["Private staker"]);
+    expect(ranked[0].owner).toBe("");
+    expect(ranked[0].official).toBe(false);
+    expect(ranked[0].share).toBe("100.00%");
   });
 });
 
