@@ -24,6 +24,7 @@ import {
   parseSatInput,
   poolSharePct,
   quorum,
+  requireQuorum,
   signingAllowed,
   stakeCodeLive,
   stakeCodeNote,
@@ -148,6 +149,31 @@ async function fetchCodeHash(): Promise<Quorum<string>> {
     // Account missing or every host failed: treat as not deployed, not as a live hash.
     return { value: "", agreed: 0, asked: STAKE_HASH_NODES.length };
   }
+}
+
+/** Two-node table read for signing. Display refresh may use a single RPC; this must not. */
+async function quorumRows(table: string, extra: Row = {}): Promise<Row[]> {
+  const ask = async (node: string) => {
+    const r = await api.withTimeout(node + "/v1/chain/get_table_rows", {
+      method: "POST",
+      body: JSON.stringify({ code: STAKE_ACCOUNT, scope: STAKE_ACCOUNT, table, json: true, limit: 100, ...extra }),
+    }, HASH_TIMEOUT_MS);
+    const j = await r.json() as { rows?: Row[] };
+    if (!Array.isArray(j.rows)) throw new Error("no rows");
+    return j.rows;
+  };
+  return requireQuorum(await quorum([...STAKE_HASH_NODES], ask), 2);
+}
+
+async function loadStakeForSigning(name: string): Promise<{ config: ConfigRow; stake: StakeRow | null }> {
+  const extras: Row = name ? { lower_bound: name, upper_bound: name, limit: 1 } : { limit: 1 };
+  const [configs, stakes] = await Promise.all([
+    quorumRows("config"),
+    name ? quorumRows("stakes", extras) : Promise.resolve([] as Row[]),
+  ]);
+  const config = parseConfig(configs[0]);
+  if (!config) throw new Error("Stake config was not confirmed by two WAX nodes.");
+  return { config, stake: parseStake(stakes[0]) };
 }
 
 function canSign(): boolean {
@@ -287,7 +313,7 @@ function updateButtons() {
         : airdrop
           ? "Calls smartastake1::compound for the airdrop fund (permissionless on-chain, still signed by you)."
           : compoundOk
-            ? "Claims rewards and restakes them in one transaction (claim + transfer memo stake)."
+            ? "Re-reads claimable rewards from two WAX nodes, then claims and restakes that quantity (claim + transfer memo stake)."
             : "Nothing to compound.";
   }
 }
@@ -493,18 +519,18 @@ async function transact(
   await refreshOnChain();
 }
 
-function confirmUnstake(amount: bigint, cooling: bigint): Promise<boolean> {
+function confirmDialog(title: string, body: string, yesLabel: string): Promise<boolean> {
   const modal = $("stake-confirm");
+  const titleEl = $("stake-confirm-title");
   const text = $("stake-confirm-text");
   const yes = $("stake-confirm-yes") as HTMLButtonElement | null;
   const no = $("stake-confirm-no") as HTMLButtonElement | null;
   if (!modal || !text || !yes || !no) {
-    return Promise.resolve(window.confirm(`A new unstake restarts the ${cooldownLabel()} timer for the whole cooling balance, including SAT already cooling. Unstake ${formatSat(amount)} SAT?`));
+    return Promise.resolve(window.confirm(body));
   }
-  const extra = cooling > 0n
-    ? ` You already have ${formatSat(cooling)} SAT cooling. That clock will restart too.`
-    : "";
-  text.textContent = `A new unstake restarts the ${cooldownLabel()} timer for the whole cooling balance, including SAT already cooling.${extra} Unstake ${formatSat(amount)} SAT?`;
+  if (titleEl) titleEl.textContent = title;
+  text.textContent = body;
+  yes.textContent = yesLabel;
   modal.hidden = false;
   return new Promise((resolve) => {
     const done = (ok: boolean) => {
@@ -518,6 +544,25 @@ function confirmUnstake(amount: bigint, cooling: bigint): Promise<boolean> {
     yes.addEventListener("click", onYes);
     no.addEventListener("click", onNo);
   });
+}
+
+function confirmUnstake(amount: bigint, cooling: bigint): Promise<boolean> {
+  const extra = cooling > 0n
+    ? ` You already have ${formatSat(cooling)} SAT cooling. That clock will restart too.`
+    : "";
+  return confirmDialog(
+    "Restart the cooldown?",
+    `A new unstake restarts the ${cooldownLabel()} timer for the whole cooling balance, including SAT already cooling.${extra} Unstake ${formatSat(amount)} SAT?`,
+    "Start unstake",
+  );
+}
+
+function confirmCompound(amount: bigint): Promise<boolean> {
+  return confirmDialog(
+    "Compound this amount?",
+    `Two WAX nodes agreed this wallet can claim ${formatSat(amount)} SAT. Compound claims that, then restakes the same quantity from this wallet in one transaction. Extra SAT already in the wallet can be pulled in if the claim figure were wrong — check the amount in your wallet prompt. SAT contracts are not independently audited.`,
+    "Compound",
+  );
 }
 
 function switchTab(tab: "stake" | "gov") {
@@ -584,13 +629,24 @@ export async function initStake(wax: WaxApi): Promise<void> {
   $("compound-submit")?.addEventListener("click", async () => {
     try {
       const name = actor();
-      const airdrop = isAirdropAccount(name, state.config);
-      const claimable = state.config && state.stake ? claimableUnits(state.stake, state.config) : 0n;
+      if (!name) return;
+      const signed = await loadStakeForSigning(name);
+      state.config = signed.config;
+      state.stake = signed.stake;
+      state.inited = true;
+      renderAll();
+      const airdrop = isAirdropAccount(name, signed.config);
       if (airdrop) {
         await transact(compoundAction(STAKE_AIRDROP_ACCOUNT), "Compounded airdrop fund rewards");
         return;
       }
-      if (claimable <= 0n) return;
+      const claimable = signed.stake ? claimableUnits(signed.stake, signed.config) : 0n;
+      if (claimable <= 0n) {
+        toast(false, "Nothing to compound.");
+        return;
+      }
+      const ok = await confirmCompound(claimable);
+      if (!ok) return;
       await transact(stakerCompoundActions(name, claimable), `Compounded ${formatSat(claimable)} SAT`);
     } catch (e) {
       toast(false, e instanceof Error ? e.message : "Compound failed.");

@@ -69,6 +69,12 @@ export async function quorum<T>(nodes: string[], ask: (node: string) => Promise<
   throw lastErr;
 }
 
+/** Signing paths must not use a single RPC's table rows. */
+export function requireQuorum<T>(q: Quorum<T>, min = 2): T {
+  if (q.agreed < min) throw new Error("WAX nodes did not agree.");
+  return q.value;
+}
+
 export interface ExtAsset { quantity: string; contract: string }
 export interface BucketRow { balance: ExtAsset; day?: number; spent_today?: number }
 

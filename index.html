@@ -322,7 +322,7 @@
           </form>
           <form class="stake-card">
             <h3>Withdraw, claim &amp; compound</h3>
-            <p class="muted">Withdraw pays cooling principal after the cooldown. Claim pays rewards only. Compound claims and restakes in one click (claim + transfer memo <code>stake</code>). The airdrop fund uses the on-chain <code>compound</code> action instead.</p>
+            <p class="muted">Withdraw pays cooling principal after the cooldown. Claim pays rewards only. Compound re-reads stake tables from two WAX nodes, then claims and restakes that agreed quantity in one click (claim + transfer memo <code>stake</code>). The airdrop fund uses the on-chain <code>compound</code> action instead.</p>
             <div class="stake-btns">
               <button type="button" class="page" id="withdraw-submit" disabled>Withdraw cooling SAT</button>
               <button type="button" class="page" id="claim-submit" disabled>Claim rewards</button>

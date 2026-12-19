@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { airdropTableHtml, AIRDROP_MEMO_PREFIX, AIRDROP_PAGE_SIZE, bucketLines, canon, collectOfficialSatLpPositions, dec, dedupeAirdropTransfers, esc, feePct, lockedSatTotal, lpShare, officialLockedSatLps, OFFICIAL_LP_ACCOUNTS, paginateAirdrop, parseAirdropTransfers, planPrices, quorum, sortAirdropTransfers, summarizeAirdrop, tokenomics, tvl, usd } from "../src/lib";
-import { accIncrease, airdropWithinCap, approvalReached, claimableUnits, classifyStakeMemo, formatSat, join128, limitsError, parseSatInput, pendingReward, quorumReached, signingAllowed, splitError, STAKE_CODE_SHA256, STAKE_SCALE, stakeBoundsHtml, stakeCodeLive, stakeCodeNote, stakeTransferAction, unstakeAction, claimAction, withdrawAction, SAT_CONTRACT, STAKE_ACCOUNT, STAKE_AIRDROP_ACCOUNT, canClaim, canCompound, canCompoundAirdrop, canUnstake, canWithdraw, compoundAction, stakerCompoundActions, vestProgress, estimatedAprPct, vestAnnualUnits, rankStakers, stakeDisplayName, livePlanRows, codeHashKind, shortHash, WAX_RPC_NODES } from "../src/lib";
+import { accIncrease, airdropWithinCap, approvalReached, claimableUnits, classifyStakeMemo, formatSat, join128, limitsError, parseSatInput, pendingReward, quorumReached, requireQuorum, signingAllowed, splitError, STAKE_CODE_SHA256, STAKE_SCALE, stakeBoundsHtml, stakeCodeLive, stakeCodeNote, stakeTransferAction, unstakeAction, claimAction, withdrawAction, SAT_CONTRACT, STAKE_ACCOUNT, STAKE_AIRDROP_ACCOUNT, canClaim, canCompound, canCompoundAirdrop, canUnstake, canWithdraw, compoundAction, stakerCompoundActions, vestProgress, estimatedAprPct, vestAnnualUnits, rankStakers, stakeDisplayName, livePlanRows, codeHashKind, shortHash, WAX_RPC_NODES } from "../src/lib";
 
 describe("usd", () => {
   it("never uses scientific notation", () => {
@@ -376,6 +376,10 @@ describe("hash gate", () => {
     expect(signingAllowed(STAKE_CODE_SHA256, 2, false)).toBe(false);
     expect(signingAllowed("", 2, true)).toBe(false);
     expect(signingAllowed("ab".repeat(32), 2, true)).toBe(false);
+  });
+  it("refuses a single-node quorum for signing reads", () => {
+    expect(requireQuorum({ value: "ok", agreed: 2, asked: 2 })).toBe("ok");
+    expect(() => requireQuorum({ value: "lie", agreed: 1, asked: 3 })).toThrow(/did not agree/);
   });
 });
 
