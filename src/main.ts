@@ -443,24 +443,31 @@ function feeRecipientLabel(name: string): string {
   return isOfficialPublicAccount(name) ? acctLink(name) : "live fee_recipient";
 }
 
-function renderFeeProof(pos: LpPositionInput | undefined, feeRecipient: string, dests: string[]) {
-  if (pos) {
-    const a = pos.amountA ? prettyAsset(pos.amountA) : "–";
-    const b = pos.amountB ? prettyAsset(pos.amountB) : "–";
-    set("fee-pos", `pos#${pos.id} · pool ${pos.pool}`);
-    set("fee-bal", `${a} + ${b}`);
-    set("fee-unlock", formatUnlock(Number(pos.lockedUntil ?? 0)));
-  } else {
-    set("fee-pos", "pos#153128 · pool 12905");
-    set("fee-bal", "–");
-    set("fee-unlock", "Not a live locked SAT LP right now");
+function renderFeeProof(pos: LpPositionInput | undefined, feeRecipient: string, dests: string[], lockKnown: boolean) {
+  if (lockKnown) {
+    if (pos) {
+      const a = pos.amountA ? prettyAsset(pos.amountA) : "–";
+      const b = pos.amountB ? prettyAsset(pos.amountB) : "–";
+      set("fee-pos", `pos#${pos.id} · pool ${pos.pool}`);
+      set("fee-bal", `${a} + ${b}`);
+      set("fee-unlock", formatUnlock(Number(pos.lockedUntil ?? 0)));
+    } else {
+      set("fee-pos", "pos#153128 · pool 12905");
+      set("fee-bal", "–");
+      set("fee-unlock", "Not a live locked SAT LP right now");
+    }
   }
   const recip = feeRecipientLabel(feeRecipient);
   const destLine = dests.length
     ? `Payout dests: ${dests.map((n) => isOfficialPublicAccount(n) ? acctLink(n) : "official dest").join(", ")}. `
     : "";
+  const lockedNote = lockKnown && pos
+    ? " Fees stay claimable on the locked position."
+    : lockKnown
+      ? " Position 153128 is not a live locked SAT LP in this refresh."
+      : "";
   const el = document.querySelector('[data-k="fee-fwd"]');
-  if (el) el.innerHTML = `${destLine}${acctLink("smartatrader")} collectfees pays ${recip} (live fee_recipient). Fees stay claimable on the locked position.`;
+  if (el) el.innerHTML = `${destLine}${acctLink("smartatrader")} collectfees pays ${recip} (live fee_recipient).${lockedNote}`;
 }
 
 interface Tok { quantity: number; symbol: string }
@@ -508,9 +515,10 @@ async function load() {
   let leefUsd = 0;
   let splitRows: { bucket: string; bps: number }[] = [];
   let feeProofPos: LpPositionInput | undefined;
+  let feeLockKnown = false;
   let feeRecipient = "";
   let destNames: string[] = [];
-  const paintFeeProof = () => renderFeeProof(feeProofPos, feeRecipient, destNames);
+  const paintFeeProof = () => renderFeeProof(feeProofPos, feeRecipient, destNames, feeLockKnown);
 
   await Promise.all([
     run("token stats", async () => {
@@ -559,6 +567,7 @@ async function load() {
       set("cmd-staked", fmt(stake, 1));
       set("cmd-stat", `${fmt(t.issued)} issued / ${fmt(t.max)} max · issuer smartaadmin1`);
       feeProofPos = pickLockedPosition(accounts, lockedRows, 153128, "smartafees11");
+      feeLockKnown = true;
       paintFeeProof();
     }),
     run("prices", async () => {

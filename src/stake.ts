@@ -404,10 +404,6 @@ async function refreshOnChain(): Promise<void> {
   state.hash = hashQ.value;
   state.agreed = hashQ.agreed;
   state.asked = hashQ.asked;
-  state.inited = false;
-  state.config = null;
-  state.stake = null;
-  state.novote = false;
   state.error = undefined;
 
   const name = actor();
@@ -423,21 +419,27 @@ async function refreshOnChain(): Promise<void> {
     state.walletSat = 0n;
   }
 
-  if (stakeCodeLive(state.hash) && state.agreed >= 2) {
-    try {
-      const [configs, stakes, novotes] = await Promise.all([
-        quorumRows("config"),
-        name ? quorumRows("stakes", { lower_bound: name, upper_bound: name, limit: 1 }) : Promise.resolve([]),
-        name ? quorumRows("novote", { lower_bound: name, upper_bound: name, limit: 1 }) : Promise.resolve([]),
-      ]);
-      state.config = parseConfig(configs[0]);
-      state.inited = !!state.config;
-      state.stake = parseStake(stakes[0]);
-      state.novote = novotes.length > 0;
-    } catch {
-      state.inited = false;
-      state.config = null;
-    }
+  if (!(stakeCodeLive(state.hash) && state.agreed >= 2)) {
+    state.inited = false;
+    state.config = null;
+    state.stake = null;
+    state.novote = false;
+    renderAll();
+    return;
+  }
+
+  try {
+    const [configs, stakes, novotes] = await Promise.all([
+      quorumRows("config"),
+      name ? quorumRows("stakes", { lower_bound: name, upper_bound: name, limit: 1 }) : Promise.resolve([]),
+      name ? quorumRows("novote", { lower_bound: name, upper_bound: name, limit: 1 }) : Promise.resolve([]),
+    ]);
+    state.config = parseConfig(configs[0]);
+    state.inited = !!state.config;
+    state.stake = parseStake(stakes[0]);
+    state.novote = novotes.length > 0;
+  } catch {
+    // Keep the last good inited/config so an in-flight Compound is not killed by a refresh 420.
   }
   renderAll();
 }
@@ -500,6 +502,16 @@ async function transact(
   state.hash = hashQ.value;
   state.agreed = hashQ.agreed;
   state.asked = hashQ.asked;
+  if (!stakeCodeLive(state.hash) || state.agreed < 2) {
+    renderAll();
+    throw new Error("Signing is disabled: the on-chain code hash does not match the published contract.");
+  }
+  if (!state.inited) {
+    const signed = await loadStakeForSigning(actor());
+    state.config = signed.config;
+    state.stake = signed.stake;
+    state.inited = true;
+  }
   if (!canSign()) {
     renderAll();
     throw new Error("Signing is disabled: the on-chain code hash does not match the published contract.");
