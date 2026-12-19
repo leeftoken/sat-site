@@ -69,6 +69,12 @@ export async function quorum<T>(nodes: string[], ask: (node: string) => Promise<
   throw lastErr;
 }
 
+/** Signing paths must not use a single RPC's table rows. */
+export function requireQuorum<T>(q: Quorum<T>, min = 2): T {
+  if (q.agreed < min) throw new Error("WAX nodes did not agree.");
+  return q.value;
+}
+
 export interface ExtAsset { quantity: string; contract: string }
 export interface BucketRow { balance: ExtAsset; day?: number; spent_today?: number }
 
@@ -234,6 +240,20 @@ export function officialLockedSatLps(
     out.push({ ...row, unlockTime });
   }
   return out.sort((a, b) => b.sat - a.sat || a.id - b.id);
+}
+
+/** Position 153128 (or any id) only if it is still an open, currently locked official SAT LP. */
+export function pickLockedPosition(
+  accounts: { owner: string; positions: LpPositionInput[] }[],
+  locked: OfficialLockedSatLp[],
+  id: number,
+  owner: string,
+): LpPositionInput | undefined {
+  const lock = locked.find((r) => r.id === id && r.owner === owner);
+  if (!lock) return undefined;
+  const pos = accounts.find((a) => a.owner === owner)?.positions.find((p) => Number(p.id) === id);
+  if (!pos || pos.closed) return undefined;
+  return { ...pos, owner, isLocked: true, lockedUntil: lock.unlockTime };
 }
 
 export function lockedSatTotal(rows: { sat: number }[]): number {
@@ -448,8 +468,21 @@ export function stakeCodeNote(codeHash: string | null | undefined): string {
 
 
 export const WAX_CHAIN_ID = "1064487b3cd1a897ce03ae5b6a865651747e2e152090f99c1d19d44e01aea5a4";
-/** Preferred get_code_hash hosts for the signing gate (task-specified), tried in this order. */
-export const STAKE_HASH_NODES = ["https://wax.greymass.com", "https://wax.eosusa.io", "https://wax.eosphere.io"] as const;
+/** Preferred get_code_hash hosts for the signing gate, tried in this order. */
+export const STAKE_HASH_NODES = [
+  "https://wax.greymass.com",
+  "https://api.waxsweden.org",
+  "https://wax.eosphere.io",
+  "https://wax.pink.gg",
+] as const;
+/** Dashboard RPC quorum: greymass first, then public WAX fallbacks. */
+export const WAX_RPC_NODES = [
+  "https://wax.greymass.com",
+  "https://wax.pink.gg",
+  "https://api.waxsweden.org",
+  "https://wax.eosphere.io",
+  "https://wax.eosdac.io",
+] as const;
 export const SAT_PRECISION = 4;
 export const SAT_UNITS = 10n ** BigInt(SAT_PRECISION);
 export const CPH_TZ = "Europe/Copenhagen";
@@ -585,6 +618,23 @@ export interface OwnerAction {
   data: { owner: string };
 }
 
+export interface CompoundAction {
+  account: string;
+  name: "compound";
+  data: { account: string };
+}
+
+/** Live ABI `smartastake1::compound` — permissionless, airdrop fund only. */
+export function compoundAction(account: string): CompoundAction {
+  return { account: STAKE_ACCOUNT, name: "compound", data: { account } };
+}
+
+/** Regular stakers compound by claiming then restaking in one tx (compound action rejects non-fund accounts). */
+export function stakerCompoundActions(owner: string, units: bigint): [OwnerAction, StakeTransferAction] {
+  if (units <= 0n) throw new Error("amount");
+  return [claimAction(owner), stakeTransferAction(owner, units)];
+}
+
 export function stakeTransferAction(from: string, units: bigint): StakeTransferAction {
   if (units <= 0n) throw new Error("amount");
   return { account: SAT_CONTRACT, name: "transfer", data: { from, to: STAKE_ACCOUNT, quantity: satQuantity(units), memo: "stake" } };
@@ -613,4 +663,227 @@ export function canWithdraw(opts: { cooling: bigint; nowSec: number; ready: numb
 
 export function canClaim(opts: { claimable: bigint; isAirdrop: boolean }): boolean {
   return !opts.isAirdrop && opts.claimable > 0n;
+}
+
+export function canCompound(opts: { claimable: bigint; isAirdrop: boolean }): boolean {
+  return canClaim(opts);
+}
+
+/** Permissionless `compound` on the airdrop fund when it has claimable rewards. */
+export function canCompoundAirdrop(opts: { claimable: bigint; isAirdrop: boolean }): boolean {
+  return opts.isAirdrop && opts.claimable > 0n;
+}
+
+/** Official public SAT accounts that may be named in the UI. Everything else is "Private staker". */
+export const OFFICIAL_PUBLIC_ACCOUNTS = new Set([
+  "sattoken1111",
+  "smartavest11",
+  "smartastake1",
+  "smartadrop11",
+  "smartatrader",
+  "smartafees11",
+  "smartaadmin1",
+  "smartabot111",
+  "smart.ass",
+]);
+
+export function isOfficialPublicAccount(name: string): boolean {
+  return OFFICIAL_PUBLIC_ACCOUNTS.has(name);
+}
+
+/** Never print personal wallets. Official SAT accounts stay named; others become "Private staker". */
+export function stakeDisplayName(owner: string): { official: boolean; label: string } {
+  if (isOfficialPublicAccount(owner)) return { official: true, label: owner };
+  return { official: false, label: "Private staker" };
+}
+
+export interface RankedStaker {
+  owner: string;
+  amount: bigint;
+  official: boolean;
+  label: string;
+  share: string;
+}
+
+export function rankStakers(
+  rows: { owner: string; amount: bigint }[],
+  totalVotable: bigint,
+  opts: { limit?: number; novote?: Iterable<string> } = {},
+): RankedStaker[] {
+  const limit = opts.limit ?? 8;
+  const novote = new Set(opts.novote ?? []);
+  return [...rows]
+    .filter((r) => r.amount > 0n && !novote.has(r.owner))
+    .sort((a, b) => (a.amount < b.amount ? 1 : a.amount > b.amount ? -1 : a.owner.localeCompare(b.owner)))
+    .slice(0, limit)
+    .map((r) => {
+      const { official, label } = stakeDisplayName(r.owner);
+      return { owner: official ? r.owner : "", amount: r.amount, official, label, share: poolSharePct(r.amount, totalVotable) };
+    });
+}
+
+export interface VestStream {
+  id: number;
+  beneficiary: string;
+  category: string;
+  total: bigint;
+  claimed: bigint;
+  start: number;
+  cliff_secs: number;
+  duration_secs: number;
+}
+
+export interface VestProgress {
+  vested: bigint;
+  claimed: bigint;
+  remaining: bigint;
+  claimable: bigint;
+  pctVested: number;
+  pctClaimed: number;
+  cliffEnds: number;
+  streamEnds: number;
+  inCliff: boolean;
+  done: boolean;
+}
+
+/** Linear vest after an optional cliff. Mirrors smartavest: floor(total * elapsed / duration). */
+export function vestProgress(s: VestStream, nowSec: number): VestProgress {
+  const cliffEnds = s.start + s.cliff_secs;
+  const streamEnds = cliffEnds + s.duration_secs;
+  let vested = 0n;
+  if (nowSec >= streamEnds) vested = s.total;
+  else if (nowSec > cliffEnds && s.duration_secs > 0) {
+    vested = (s.total * BigInt(nowSec - cliffEnds)) / BigInt(s.duration_secs);
+    if (vested > s.total) vested = s.total;
+  }
+  const remaining = s.total > s.claimed ? s.total - s.claimed : 0n;
+  const claimable = vested > s.claimed ? vested - s.claimed : 0n;
+  const pct = (n: bigint) => (s.total > 0n ? Number((n * 10000n) / s.total) / 100 : 0);
+  return {
+    vested,
+    claimed: s.claimed,
+    remaining,
+    claimable,
+    pctVested: pct(vested),
+    pctClaimed: pct(s.claimed),
+    cliffEnds,
+    streamEnds,
+    inCliff: nowSec < cliffEnds,
+    done: nowSec >= streamEnds,
+  };
+}
+
+export function parseVestStream(row: Row): VestStream | null {
+  try {
+    return {
+      id: Number(row.id ?? 0),
+      beneficiary: String(row.beneficiary ?? ""),
+      category: String(row.category ?? ""),
+      total: toInt(row.total ?? 0),
+      claimed: toInt(row.claimed ?? 0),
+      start: Number(row.start ?? 0),
+      cliff_secs: Number(row.cliff_secs ?? 0),
+      duration_secs: Number(row.duration_secs ?? 0),
+    };
+  } catch {
+    return null;
+  }
+}
+
+const YEAR_SECS = 31_557_600n; // 365.25 days
+
+/** SAT units the stream would release in one year at its linear rate. */
+export function vestAnnualUnits(total: bigint, durationSecs: number): bigint {
+  if (durationSecs <= 0 || total <= 0n) return 0n;
+  return (total * YEAR_SECS) / BigInt(durationSecs);
+}
+
+/** Estimated APR percent (1 decimal, truncated) from an annual SAT unit flow over total staked. */
+export function estimatedAprPct(annualUnits: bigint, totalStaked: bigint): number {
+  if (annualUnits <= 0n || totalStaked <= 0n) return 0;
+  return Number((annualUnits * 1000n) / totalStaked) / 10;
+}
+
+export const CORE_HASH_ACCOUNTS = [
+  "sattoken1111",
+  "smartatrader",
+  "smartastake1",
+  "smartavest11",
+  "smartadrop11",
+  "smartafees11",
+  "smartaadmin1",
+  "smartabot111",
+] as const;
+
+export function shortHash(hex: string | null | undefined): string {
+  const h = normalizeCodeHash(hex);
+  if (!h || /^0+$/.test(h)) return "";
+  if (h.length < 16) return h;
+  return `${h.slice(0, 8)}…${h.slice(-8)}`;
+}
+
+export type CodeHashKind = "code" | "empty" | "missing";
+
+export function codeHashKind(hex: string | null | undefined): CodeHashKind {
+  const h = normalizeCodeHash(hex);
+  if (!STAKE_HASH.test(h)) return "missing";
+  if (/^0+$/.test(h)) return "empty";
+  return "code";
+}
+
+export const FLYWHEEL_SPLIT_ORDER = ["satlp", "leeflp", "ops", "rewards", "reserve"] as const;
+
+export const BUCKET_PLAIN: Record<string, string> = {
+  satlp: "Deepens SAT liquidity on Alcor. LP is locked so it cannot be pulled.",
+  leeflp: "Deepens LEEF liquidity on Alcor. Same lock rules.",
+  ops: "Pays CPU, RAM, and hosting so the trader keeps running.",
+  rewards: "Paid to stakers through rewardpay into smartastake1.",
+  reserve: "Held back for shocks. Not spent on day-to-day ops.",
+};
+
+export interface LivePlanRow {
+  id: number;
+  title: string;
+  days: number;
+  wax?: number;
+  usdt?: number;
+  stars: string;
+  unlocks: string;
+  active: boolean;
+}
+
+const PLAN_COPY: Record<number, { title: string; stars: string; unlocks: string }> = {
+  1: { title: "Basic", stars: "75", unlocks: "2-pool arbitrage, 50 WAX per trade, hourly report" },
+  2: { title: "Pro", stars: "150", unlocks: "3-pool routes, 150 WAX per trade, reserved slots" },
+  3: { title: "Pro year", stars: "1,500", unlocks: "Pro for a year at 10 months' price" },
+};
+
+export function livePlanRows(plans: Plan[]): LivePlanRow[] {
+  return [1, 2, 3].map((id) => {
+    const copy = PLAN_COPY[id];
+    const { wax, usdt } = planPrices(plans, id);
+    const waxRow = plans.find((p) => Number(p.id) === id);
+    const days = Number(waxRow?.days ?? (id === 3 ? 365 : 30));
+    const active = !!(waxRow?.active || plans.find((p) => Number(p.id) === id + 10)?.active);
+    return {
+      id,
+      title: `${copy.title}, ${days} days`,
+      days,
+      wax,
+      usdt,
+      stars: copy.stars,
+      unlocks: copy.unlocks,
+      active,
+    };
+  });
+}
+
+export function waxblockAccount(name: string): string {
+  return `https://waxblock.io/account/${encodeURIComponent(name)}`;
+}
+
+export function splitPctMap(splits: { bucket: string; bps: number }[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const s of splits) out[s.bucket] = s.bps / 100;
+  return out;
 }

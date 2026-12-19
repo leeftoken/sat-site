@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { airdropTableHtml, AIRDROP_MEMO_PREFIX, AIRDROP_PAGE_SIZE, bucketLines, canon, collectOfficialSatLpPositions, dec, dedupeAirdropTransfers, esc, feePct, lockedSatTotal, lpShare, officialLockedSatLps, OFFICIAL_LP_ACCOUNTS, paginateAirdrop, parseAirdropTransfers, planPrices, quorum, sortAirdropTransfers, summarizeAirdrop, tokenomics, tvl, usd } from "../src/lib";
-import { accIncrease, airdropWithinCap, approvalReached, claimableUnits, classifyStakeMemo, formatSat, join128, limitsError, parseSatInput, pendingReward, quorumReached, signingAllowed, splitError, STAKE_CODE_SHA256, STAKE_SCALE, stakeBoundsHtml, stakeCodeLive, stakeCodeNote, stakeTransferAction, unstakeAction, claimAction, withdrawAction, SAT_CONTRACT, STAKE_ACCOUNT, canClaim, canUnstake, canWithdraw } from "../src/lib";
+import { accIncrease, airdropWithinCap, approvalReached, claimableUnits, classifyStakeMemo, formatSat, join128, limitsError, parseSatInput, pendingReward, pickLockedPosition, quorumReached, requireQuorum, signingAllowed, splitError, STAKE_CODE_SHA256, STAKE_SCALE, stakeBoundsHtml, stakeCodeLive, stakeCodeNote, stakeTransferAction, unstakeAction, claimAction, withdrawAction, SAT_CONTRACT, STAKE_ACCOUNT, STAKE_AIRDROP_ACCOUNT, canClaim, canCompound, canCompoundAirdrop, canUnstake, canWithdraw, compoundAction, stakerCompoundActions, vestProgress, estimatedAprPct, vestAnnualUnits, rankStakers, stakeDisplayName, livePlanRows, codeHashKind, shortHash, WAX_RPC_NODES } from "../src/lib";
 
 describe("usd", () => {
   it("never uses scientific notation", () => {
@@ -276,6 +276,20 @@ describe("official locked SAT LPs", () => {
     expect(locked).toEqual([expect.objectContaining({ id: 9, sat: 12.5, unlockTime: 0 })]);
   });
 
+  it("only picks pos 153128 when it is still an open locked SAT LP", () => {
+    const locked = officialLockedSatLps(accounts, [{ pos_id: 153128, unlockTime: 3118144759 }], now);
+    const hit = pickLockedPosition(accounts, locked, 153128, "smartafees11");
+    expect(hit).toMatchObject({ id: 153128, isLocked: true, closed: false });
+    expect(pickLockedPosition(accounts, [], 153128, "smartafees11")).toBeUndefined();
+    const closed = pickLockedPosition(
+      [{ owner: "smartafees11", positions: [{ id: 153128, pool: 12905, closed: true, isLocked: true, amountB: "1 SAT" }] }],
+      [{ id: 153128, owner: "smartafees11", pool: 12905, pair: "SAT/LEEF", sat: 1, unlockTime: now + 10 }],
+      153128,
+      "smartafees11",
+    );
+    expect(closed).toBeUndefined();
+  });
+
   it("uses the fetched account when a position omits owner", () => {
     const rows = collectOfficialSatLpPositions([
       { owner: "smart.ass", positions: [{ id: 155666, pool: 12905, amountA: "1 LEEF", amountB: "1.0000 SAT" }] },
@@ -377,6 +391,10 @@ describe("hash gate", () => {
     expect(signingAllowed("", 2, true)).toBe(false);
     expect(signingAllowed("ab".repeat(32), 2, true)).toBe(false);
   });
+  it("refuses a single-node quorum for signing reads", () => {
+    expect(requireQuorum({ value: "ok", agreed: 2, asked: 2 })).toBe("ok");
+    expect(() => requireQuorum({ value: "lie", agreed: 1, asked: 3 })).toThrow(/did not agree/);
+  });
 });
 
 describe("stake actions", () => {
@@ -393,6 +411,15 @@ describe("stake actions", () => {
     });
     expect(claimAction("alice.wam")).toEqual({ account: STAKE_ACCOUNT, name: "claim", data: { owner: "alice.wam" } });
     expect(withdrawAction("alice.wam")).toEqual({ account: STAKE_ACCOUNT, name: "withdraw", data: { owner: "alice.wam" } });
+    expect(compoundAction(STAKE_AIRDROP_ACCOUNT)).toEqual({
+      account: STAKE_ACCOUNT,
+      name: "compound",
+      data: { account: STAKE_AIRDROP_ACCOUNT },
+    });
+    expect(stakerCompoundActions("alice.wam", 15_000n)).toEqual([
+      { account: STAKE_ACCOUNT, name: "claim", data: { owner: "alice.wam" } },
+      { account: SAT_CONTRACT, name: "transfer", data: { from: "alice.wam", to: STAKE_ACCOUNT, quantity: "1.5000 SAT", memo: "stake" } },
+    ]);
   });
 
   it("gates unstake, withdraw and claim the same way the contract does", () => {
@@ -404,5 +431,62 @@ describe("stake actions", () => {
     expect(canClaim({ claimable: 0n, isAirdrop: false })).toBe(false);
     expect(canClaim({ claimable: 1n, isAirdrop: false })).toBe(true);
     expect(canClaim({ claimable: 1n, isAirdrop: true })).toBe(false);
+    expect(canCompound({ claimable: 1n, isAirdrop: false })).toBe(true);
+    expect(canCompound({ claimable: 1n, isAirdrop: true })).toBe(false);
+    expect(canCompoundAirdrop({ claimable: 1n, isAirdrop: true })).toBe(true);
+    expect(canCompoundAirdrop({ claimable: 1n, isAirdrop: false })).toBe(false);
+  });
+});
+
+describe("vesting and APR", () => {
+  it("vests linearly after the cliff", () => {
+    const s = { id: 1, beneficiary: "smartastake1", category: "rewards", total: 1000n, claimed: 100n, start: 0, cliff_secs: 100, duration_secs: 100 };
+    expect(vestProgress(s, 50).inCliff).toBe(true);
+    expect(vestProgress(s, 50).vested).toBe(0n);
+    expect(vestProgress(s, 150).vested).toBe(500n);
+    expect(vestProgress(s, 150).claimable).toBe(400n);
+    expect(vestProgress(s, 200).done).toBe(true);
+    expect(vestProgress(s, 200).vested).toBe(1000n);
+  });
+  it("estimates APR from an annual flow", () => {
+    expect(vestAnnualUnits(4_000n, 31_557_600)).toBe(4_000n);
+    expect(estimatedAprPct(200n, 100n)).toBe(200);
+    expect(estimatedAprPct(0n, 100n)).toBe(0);
+  });
+});
+
+describe("staker privacy", () => {
+  it("names official SAT accounts and hides everyone else", () => {
+    expect(stakeDisplayName("smartadrop11")).toEqual({ official: true, label: "smartadrop11" });
+    expect(stakeDisplayName("alice.wam")).toEqual({ official: false, label: "Private staker" });
+    const ranked = rankStakers([
+      { owner: "smartadrop11", amount: 100n },
+      { owner: "alice.wam", amount: 50n },
+    ], 50n, { novote: ["smartadrop11"] });
+    expect(ranked.map((r) => r.label)).toEqual(["Private staker"]);
+    expect(ranked[0].owner).toBe("");
+    expect(ranked[0].official).toBe(false);
+    expect(ranked[0].share).toBe("100.00%");
+  });
+});
+
+describe("live plans and hashes", () => {
+  it("maps on-chain plans 1-3 plus USDT +10 ids", () => {
+    const rows = livePlanRows([
+      { id: 1, price: { quantity: "213.00000000 WAX", contract: "eosio.token" }, days: 30, active: 1 },
+      { id: 11, price: { quantity: "0.975000 USDT", contract: "wrap.alcor" }, days: 30, active: 1 },
+    ]);
+    expect(rows[0]).toMatchObject({ wax: 213, usdt: 0.975, stars: "75", active: true });
+  });
+  it("classifies get_code_hash results", () => {
+    expect(codeHashKind(STAKE_CODE_SHA256)).toBe("code");
+    expect(codeHashKind("0".repeat(64))).toBe("empty");
+    expect(codeHashKind("")).toBe("missing");
+    expect(shortHash(STAKE_CODE_SHA256)).toMatch(/…/);
+  });
+  it("uses greymass then pink.gg and waxsweden", () => {
+    expect(WAX_RPC_NODES[0]).toBe("https://wax.greymass.com");
+    expect(WAX_RPC_NODES).toContain("https://wax.pink.gg");
+    expect(WAX_RPC_NODES).toContain("https://api.waxsweden.org");
   });
 });

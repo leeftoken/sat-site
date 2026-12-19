@@ -27,11 +27,12 @@ describe("public copy", () => {
   it("does not claim the contracts are audited", () => {
     for (const text of [html, main, readme]) {
       expect(text).not.toMatch(/have been audited/i);
-      expect(text).not.toMatch(/independently audited/i);
-      expect(text).not.toMatch(/are audited/i);
+      expect(text).not.toMatch(/have been independently audited/i);
+      expect(text).not.toMatch(/\bare independently audited/i);
+      expect(text).not.toMatch(/\bare audited/i);
     }
-    expect(html).toMatch(/Unaudited contracts/);
-    expect(html).toMatch(/These contracts are not audited/);
+    expect(html).toMatch(/not independently audited/);
+    expect(html).toMatch(/These contracts are not independently audited/);
   });
 
   it("uses only t.me/leefmaincorp as the community Telegram and sat-info.vercel.app as the canonical host", () => {
@@ -57,7 +58,9 @@ describe("public copy", () => {
     expect(html).toMatch(/id="unstake-submit"[^>]*disabled/);
     expect(html).toMatch(/id="withdraw-submit"[^>]*disabled/);
     expect(html).toMatch(/id="claim-submit"[^>]*disabled/);
-    expect(html).toMatch(/Governance \(coming soon\)/);
+    expect(html).toMatch(/id="compound-submit"[^>]*disabled/);
+    expect(html).toMatch(/id="tab-gov"/);
+    expect(html).not.toMatch(/Governance \(coming soon\)/);
     expect(html).toContain("https://t.me/leefmaincorp");
   });
 });
@@ -96,10 +99,16 @@ describe("dashboard navigation and live status controls", () => {
   const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
 
   it("puts the live dashboard before explanatory detail and exposes manual refresh", () => {
+    expect(html.indexOf('id="flywheel"')).toBeLessThan(html.indexOf('id="stats"'));
+    expect(html.indexOf('id="start"')).toBeLessThan(html.indexOf('id="stats"'));
     expect(html.indexOf('id="stats"')).toBeLessThan(html.indexOf('id="what"'));
     expect(html).toContain('id="refresh-now"');
     expect(html).toContain('id="status-announcement"');
     expect(html).toContain('href="#satpools">Pools</a>');
+    expect(html).toContain('id="command"');
+    expect(html).toContain("Smart Ass Flywheel");
+    expect(html).toContain("t.me/leefmaincorp");
+    expect(html).toContain("https://github.com/leeftoken/sat-site");
   });
 
   it("keeps SAT snapshot metrics readable in a two-column mobile layout", () => {

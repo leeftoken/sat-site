@@ -15,8 +15,9 @@ describe("classifyDataQuality", () => {
   });
 
   it("prefers a stale warning once the last successful refresh is too old", () => {
-    expect(classifyDataQuality(46_000, false, false)).toBe("stale");
-    expect(classifyDataQuality(46_000, true, false)).toBe("stale");
+    expect(classifyDataQuality(91_000, false, false)).toBe("stale");
+    expect(classifyDataQuality(91_000, true, false)).toBe("stale");
+    expect(classifyDataQuality(46_000, false, false)).toBe("live");
   });
 
   it("does not label the initial empty state as live", () => {

@@ -10,10 +10,13 @@ import {
   STAKE_HASH_NODES,
   WAX_CHAIN_ID,
   canClaim,
+  canCompound,
+  canCompoundAirdrop,
   canUnstake,
   canWithdraw,
   claimAction,
   claimableUnits,
+  compoundAction,
   esc,
   formatCph,
   formatDuration,
@@ -21,10 +24,12 @@ import {
   parseSatInput,
   poolSharePct,
   quorum,
+  requireQuorum,
   signingAllowed,
   stakeCodeLive,
   stakeCodeNote,
   stakeTransferAction,
+  stakerCompoundActions,
   toInt,
   unstakeAction,
   withdrawAction,
@@ -71,6 +76,7 @@ interface StakeState {
   inited: boolean;
   config: ConfigRow | null;
   stake: StakeRow | null;
+  stakeOwner: string;
   novote: boolean;
   walletSat: bigint;
   error?: string;
@@ -79,7 +85,8 @@ interface StakeState {
 let api: WaxApi;
 let kit: SessionKit | undefined;
 let session: Session | undefined;
-let state: StakeState = { hash: "", agreed: 0, asked: 0, inited: false, config: null, stake: null, novote: false, walletSat: 0n };
+let state: StakeState = { hash: "", agreed: 0, asked: 0, inited: false, config: null, stake: null, stakeOwner: "", novote: false, walletSat: 0n };
+let refreshGen = 0;
 let countdownTimer: ReturnType<typeof setInterval> | undefined;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null;
@@ -146,12 +153,53 @@ async function fetchCodeHash(): Promise<Quorum<string>> {
   }
 }
 
+/** Two-node table read for signing. Display refresh may use a single RPC; this must not. */
+async function quorumRows(table: string, extra: Row = {}): Promise<Row[]> {
+  const ask = async (node: string) => {
+    const r = await api.withTimeout(node + "/v1/chain/get_table_rows", {
+      method: "POST",
+      body: JSON.stringify({ code: STAKE_ACCOUNT, scope: STAKE_ACCOUNT, table, json: true, limit: 100, ...extra }),
+    }, HASH_TIMEOUT_MS);
+    const j = await r.json() as { rows?: Row[] };
+    if (!Array.isArray(j.rows)) throw new Error("no rows");
+    return j.rows;
+  };
+  return requireQuorum(await quorum([...STAKE_HASH_NODES], ask), 2);
+}
+
+async function loadStakeForSigning(name: string): Promise<{ config: ConfigRow; stake: StakeRow | null }> {
+  const extras: Row = name ? { lower_bound: name, upper_bound: name, limit: 1 } : { limit: 1 };
+  const [configs, stakes] = await Promise.all([
+    quorumRows("config"),
+    name ? quorumRows("stakes", extras) : Promise.resolve([] as Row[]),
+  ]);
+  const config = parseConfig(configs[0]);
+  if (!config) throw new Error("Stake config was not confirmed by two WAX nodes.");
+  return { config, stake: parseStake(stakes[0]) };
+}
+
 function canSign(): boolean {
   return signingAllowed(state.hash, state.agreed, state.inited);
 }
 
 function actor(): string {
   return session ? String(session.actor) : "";
+}
+
+function requireWallet(name: string) {
+  if (actor() !== name) throw new Error("Wallet changed. Action cancelled.");
+}
+
+function mineStake(): StakeRow | null {
+  return actor() && state.stakeOwner === actor() ? state.stake : null;
+}
+
+function mineWallet(): bigint {
+  return actor() && state.stakeOwner === actor() ? state.walletSat : 0n;
+}
+
+function mineNovote(): boolean {
+  return !!(actor() && state.stakeOwner === actor() && state.novote);
 }
 
 function toast(ok: boolean, text: string, txid?: string) {
@@ -177,9 +225,10 @@ function cooldownLabel(): string {
 }
 
 function renderCountdown() {
-  const cooling = state.stake?.unstake_amount ?? 0n;
-  const ready = state.stake?.unstake_ready ?? 0;
-  const voteLock = state.stake?.vote_lock_until ?? 0;
+  const st = mineStake();
+  const cooling = st?.unstake_amount ?? 0n;
+  const ready = st?.unstake_ready ?? 0;
+  const voteLock = st?.vote_lock_until ?? 0;
   const now = nowSec();
 
   if (cooling > 0n && ready > now) {
@@ -205,32 +254,38 @@ function renderCountdown() {
 function updateButtons() {
   const sign = canSign();
   const name = actor();
+  const st = mineStake();
+  const walletSat = mineWallet();
   const airdrop = isAirdropAccount(name, state.config);
   const stakeAmt = parseSatInput(($("stake-amount") as HTMLInputElement | null)?.value ?? "");
   const unstakeAmt = parseSatInput(($("unstake-amount") as HTMLInputElement | null)?.value ?? "");
-  const claimable = state.config && state.stake ? claimableUnits(state.stake, state.config) : 0n;
-  const staked = state.stake?.amount ?? 0n;
-  const cooling = state.stake?.unstake_amount ?? 0n;
+  const claimable = state.config && st ? claimableUnits(st, state.config) : 0n;
+  const staked = st?.amount ?? 0n;
+  const cooling = st?.unstake_amount ?? 0n;
 
   const stakeBtn = $("stake-submit") as HTMLButtonElement | null;
   const unstakeBtn = $("unstake-submit") as HTMLButtonElement | null;
   const withdrawBtn = $("withdraw-submit") as HTMLButtonElement | null;
   const claimBtn = $("claim-submit") as HTMLButtonElement | null;
+  const compoundBtn = $("compound-submit") as HTMLButtonElement | null;
 
-  const stakeOk = sign && !!name && stakeAmt !== null && stakeAmt > 0n && stakeAmt <= state.walletSat;
+  const stakeOk = sign && !!name && stakeAmt !== null && stakeAmt > 0n && stakeAmt <= walletSat;
   const unstakeOk = sign && !!name && unstakeAmt !== null && canUnstake({
     amount: unstakeAmt <= staked ? unstakeAmt : 0n,
     nowSec: nowSec(),
-    voteLockUntil: state.stake?.vote_lock_until ?? 0,
+    voteLockUntil: st?.vote_lock_until ?? 0,
     isAirdrop: airdrop,
   });
   const withdrawOk = sign && !!name && canWithdraw({
     cooling,
     nowSec: nowSec(),
-    ready: state.stake?.unstake_ready ?? 0,
+    ready: st?.unstake_ready ?? 0,
     isAirdrop: airdrop,
   });
   const claimOk = sign && !!name && canClaim({ claimable, isAirdrop: airdrop });
+  const compoundOk = sign && !!name && (
+    canCompound({ claimable, isAirdrop: airdrop }) || canCompoundAirdrop({ claimable, isAirdrop: airdrop })
+  );
 
   if (stakeBtn) {
     stakeBtn.disabled = !stakeOk;
@@ -240,7 +295,7 @@ function updateButtons() {
         ? "Connect a wallet first."
         : stakeAmt === null || stakeAmt <= 0n
           ? "Enter a positive SAT amount."
-          : stakeAmt > state.walletSat
+          : stakeAmt > walletSat
             ? "That is more SAT than this wallet holds."
             : "This sends SAT to the staking contract. It is not a CEX deposit.";
   }
@@ -250,13 +305,13 @@ function updateButtons() {
       ? "Signing is disabled until the on-chain code hash matches the published contract."
       : airdrop
         ? "The airdrop fund cannot unstake from this page."
-        : (state.stake?.vote_lock_until ?? 0) > nowSec()
+        : (st?.vote_lock_until ?? 0) > nowSec()
           ? "Unstake is locked while your vote is open."
           : "A new unstake restarts the cooldown for the whole cooling balance.";
   }
   if (withdrawBtn) {
     withdrawBtn.disabled = !withdrawOk;
-    const ready = state.stake?.unstake_ready ?? 0;
+    const ready = st?.unstake_ready ?? 0;
     withdrawBtn.title = withdrawOk
       ? "Withdraw SAT that has finished cooling."
       : cooling > 0n && ready > nowSec()
@@ -270,6 +325,18 @@ function updateButtons() {
     claimBtn.disabled = !claimOk;
     claimBtn.title = claimOk ? "Claim settled rewards. This does not change your staked principal." : "Nothing to claim.";
   }
+  if (compoundBtn) {
+    compoundBtn.disabled = !compoundOk;
+    compoundBtn.title = !sign
+      ? "Signing is disabled until the on-chain code hash matches the published contract."
+      : !name
+        ? "Connect a wallet first."
+        : airdrop
+          ? "Calls smartastake1::compound for the airdrop fund (permissionless on-chain, still signed by you)."
+          : compoundOk
+            ? "Re-reads claimable rewards from two WAX nodes, then claims and restakes that quantity (claim + transfer memo stake)."
+            : "Nothing to compound.";
+  }
 }
 
 function renderBanner() {
@@ -282,7 +349,7 @@ function renderBanner() {
   if (!banner) return;
   if (stakeCodeLive(state.hash) && state.agreed >= 2) {
     banner.className = "note warn stake-banner";
-    banner.innerHTML = "The on-chain code of <code>smartastake1</code> matches the published production hash. SAT is <strong>not audited yet</strong>. Nobody from LEEF will ask for keys or a fee to stake. Official group: <a href=\"https://t.me/leefmaincorp\" target=\"_blank\" rel=\"noopener\">t.me/leefmaincorp<span class=\"sr-only\"> (opens in a new tab)</span></a>.";
+    banner.innerHTML = "The on-chain code of <code>smartastake1</code> matches the published production hash. SAT contracts are <strong>not independently audited</strong>. Nobody from LEEF will ask for keys or a fee to stake. Official group: <a href=\"https://t.me/leefmaincorp\" target=\"_blank\" rel=\"noopener\">t.me/leefmaincorp<span class=\"sr-only\"> (opens in a new tab)</span></a>.";
   } else {
     banner.className = "note warn stake-banner";
     banner.innerHTML = "<strong>Staking not live yet — contract not deployed, not audited.</strong> Do not send SAT to <code>smartastake1</code> or <code>smartadrop11</code> until the contract is deployed and the live code hash matches <code>557f65faa57a6cdfa500f3ae218fd45db6009314ba399ae55e16e7a90a9c3d79</code>. Nobody from LEEF will ask for keys or a fee to stake. Official group: <a href=\"https://t.me/leefmaincorp\" target=\"_blank\" rel=\"noopener\">t.me/leefmaincorp<span class=\"sr-only\"> (opens in a new tab)</span></a>.";
@@ -305,7 +372,7 @@ function renderBalances() {
   const name = actor();
   const live = canSign();
   const dash = "—";
-  setText("stake-wallet", name ? `${formatSat(state.walletSat)} SAT` : dash);
+  setText("stake-wallet", name ? `${formatSat(mineWallet())} SAT` : dash);
   if (!live || !state.config) {
     setText("stake-staked", dash);
     setText("stake-claimable", dash);
@@ -323,7 +390,7 @@ function renderBalances() {
     updateButtons();
     return;
   }
-  const st = state.stake;
+  const st = mineStake();
   const cfg = state.config;
   const staked = st?.amount ?? 0n;
   const claimable = st ? claimableUnits(st, cfg) : 0n;
@@ -339,7 +406,7 @@ function renderBalances() {
   const novote = $("stake-novote-note");
   if (novote) {
     const drop = isAirdropAccount(name, cfg);
-    novote.hidden = !(state.novote || drop);
+    novote.hidden = !(mineNovote() || drop);
     novote.textContent = drop
       ? "This account is the airdrop fund. It cannot unstake, withdraw, or claim from this page."
       : "This account is marked novote. You can still stake and claim, but this stake does not vote.";
@@ -353,44 +420,71 @@ function renderAll() {
   renderBalances();
 }
 
+function clearAccountState() {
+  refreshGen += 1;
+  state.stake = null;
+  state.stakeOwner = "";
+  state.novote = false;
+  state.walletSat = 0n;
+}
+
 async function refreshOnChain(): Promise<void> {
+  const gen = ++refreshGen;
+  const name = actor();
+  const still = () => gen === refreshGen && actor() === name;
+
   const hashQ = await fetchCodeHash();
   state.hash = hashQ.value;
   state.agreed = hashQ.agreed;
   state.asked = hashQ.asked;
-  state.inited = false;
-  state.config = null;
-  state.stake = null;
-  state.novote = false;
   state.error = undefined;
 
-  const name = actor();
+  let walletSat = 0n;
   if (name) {
     try {
       const bals = await api.rpc<string[]>("/v1/chain/get_currency_balance", { code: SAT_CONTRACT, account: name, symbol: "SAT" });
-      state.walletSat = bals[0] ? parseSatInput(bals[0].replace(/ SAT$/, "")) ?? 0n : 0n;
+      walletSat = bals[0] ? parseSatInput(bals[0].replace(/ SAT$/, "")) ?? 0n : 0n;
     } catch {
-      state.walletSat = 0n;
-      state.error = "wallet balance";
+      walletSat = 0n;
+      if (still()) state.error = "wallet balance";
     }
-  } else {
-    state.walletSat = 0n;
   }
 
-  if (stakeCodeLive(state.hash) && state.agreed >= 2) {
-    try {
-      const [configs, stakes, novotes] = await Promise.all([
-        api.rows(STAKE_ACCOUNT, "config", STAKE_ACCOUNT),
-        name ? api.rows(STAKE_ACCOUNT, "stakes", STAKE_ACCOUNT, { lower_bound: name, upper_bound: name, limit: 1 }) : Promise.resolve([]),
-        name ? api.rows(STAKE_ACCOUNT, "novote", STAKE_ACCOUNT, { lower_bound: name, upper_bound: name, limit: 1 }) : Promise.resolve([]),
-      ]);
-      state.config = parseConfig(configs[0]);
-      state.inited = !!state.config;
-      state.stake = parseStake(stakes[0]);
-      state.novote = novotes.length > 0;
-    } catch {
-      state.inited = false;
-      state.config = null;
+  if (!(stakeCodeLive(state.hash) && state.agreed >= 2)) {
+    state.inited = false;
+    state.config = null;
+    if (still()) {
+      state.stake = null;
+      state.novote = false;
+      state.walletSat = walletSat;
+      state.stakeOwner = name;
+    }
+    renderAll();
+    return;
+  }
+
+  try {
+    const [configs, stakes, novotes] = await Promise.all([
+      quorumRows("config"),
+      name ? quorumRows("stakes", { lower_bound: name, upper_bound: name, limit: 1 }) : Promise.resolve([]),
+      name ? quorumRows("novote", { lower_bound: name, upper_bound: name, limit: 1 }) : Promise.resolve([]),
+    ]);
+    state.config = parseConfig(configs[0]);
+    state.inited = !!state.config;
+    if (still()) {
+      state.walletSat = walletSat;
+      state.stake = name ? parseStake(stakes[0]) : null;
+      state.novote = name ? novotes.length > 0 : false;
+      state.stakeOwner = name;
+    }
+  } catch {
+    if (still()) {
+      state.walletSat = walletSat;
+      state.stakeOwner = name;
+      if (!name) {
+        state.stake = null;
+        state.novote = false;
+      }
     }
   }
   renderAll();
@@ -414,7 +508,10 @@ function getKit(): SessionKit {
 async function connect() {
   try {
     const result = await getKit().login();
+    const next = String(result.session.actor);
+    if (next !== state.stakeOwner) clearAccountState();
     session = result.session;
+    state.stakeOwner = next;
     toast(true, `Connected ${actor()}`);
     await refreshOnChain();
   } catch (e) {
@@ -431,6 +528,7 @@ async function logout() {
     // Ignore storage/logout errors; the local session is still cleared below.
   }
   session = undefined;
+  clearAccountState();
   renderAll();
   toast(true, "Logged out.");
 }
@@ -444,35 +542,60 @@ async function restore() {
   }
 }
 
-async function transact(action: { account: string; name: string; data: Record<string, unknown> }, okText: string) {
+async function transact(
+  action: { account: string; name: string; data: Record<string, unknown> } | { account: string; name: string; data: Record<string, unknown> }[],
+  okText: string,
+) {
   if (!session) throw new Error("Connect a wallet first.");
   // Re-check the hash immediately before any signature request.
   const hashQ = await fetchCodeHash();
   state.hash = hashQ.value;
   state.agreed = hashQ.agreed;
   state.asked = hashQ.asked;
+  if (!stakeCodeLive(state.hash) || state.agreed < 2) {
+    renderAll();
+    throw new Error("Signing is disabled: the on-chain code hash does not match the published contract.");
+  }
+  if (!state.inited) {
+    const name = actor();
+    const signed = await loadStakeForSigning(name);
+    requireWallet(name);
+    state.config = signed.config;
+    state.stake = signed.stake;
+    state.stakeOwner = name;
+    state.inited = true;
+  }
   if (!canSign()) {
     renderAll();
     throw new Error("Signing is disabled: the on-chain code hash does not match the published contract.");
   }
-  const result = await session.transact({ action: { account: action.account, name: action.name, authorization: [session.permissionLevel], data: action.data } });
+  const list = Array.isArray(action) ? action : [action];
+  const mapped = list.map((a) => ({
+    account: a.account,
+    name: a.name,
+    authorization: [session!.permissionLevel],
+    data: a.data,
+  }));
+  const result = mapped.length === 1
+    ? await session.transact({ action: mapped[0] })
+    : await session.transact({ actions: mapped });
   const id = txIdOf(result);
   toast(true, okText, id);
   await refreshOnChain();
 }
 
-function confirmUnstake(amount: bigint, cooling: bigint): Promise<boolean> {
+function confirmDialog(title: string, body: string, yesLabel: string): Promise<boolean> {
   const modal = $("stake-confirm");
+  const titleEl = $("stake-confirm-title");
   const text = $("stake-confirm-text");
   const yes = $("stake-confirm-yes") as HTMLButtonElement | null;
   const no = $("stake-confirm-no") as HTMLButtonElement | null;
   if (!modal || !text || !yes || !no) {
-    return Promise.resolve(window.confirm(`A new unstake restarts the ${cooldownLabel()} timer for the whole cooling balance, including SAT already cooling. Unstake ${formatSat(amount)} SAT?`));
+    return Promise.resolve(window.confirm(body));
   }
-  const extra = cooling > 0n
-    ? ` You already have ${formatSat(cooling)} SAT cooling. That clock will restart too.`
-    : "";
-  text.textContent = `A new unstake restarts the ${cooldownLabel()} timer for the whole cooling balance, including SAT already cooling.${extra} Unstake ${formatSat(amount)} SAT?`;
+  if (titleEl) titleEl.textContent = title;
+  text.textContent = body;
+  yes.textContent = yesLabel;
   modal.hidden = false;
   return new Promise((resolve) => {
     const done = (ok: boolean) => {
@@ -486,6 +609,25 @@ function confirmUnstake(amount: bigint, cooling: bigint): Promise<boolean> {
     yes.addEventListener("click", onYes);
     no.addEventListener("click", onNo);
   });
+}
+
+function confirmUnstake(amount: bigint, cooling: bigint): Promise<boolean> {
+  const extra = cooling > 0n
+    ? ` You already have ${formatSat(cooling)} SAT cooling. That clock will restart too.`
+    : "";
+  return confirmDialog(
+    "Restart the cooldown?",
+    `A new unstake restarts the ${cooldownLabel()} timer for the whole cooling balance, including SAT already cooling.${extra} Unstake ${formatSat(amount)} SAT?`,
+    "Start unstake",
+  );
+}
+
+function confirmCompound(amount: bigint): Promise<boolean> {
+  return confirmDialog(
+    "Compound this amount?",
+    `Two WAX nodes agreed this wallet can claim ${formatSat(amount)} SAT. Compound claims that, then restakes the same quantity from this wallet in one transaction. Extra SAT already in the wallet can be pulled in if the claim figure were wrong — check the amount in your wallet prompt. SAT contracts are not independently audited.`,
+    "Compound",
+  );
 }
 
 function switchTab(tab: "stake" | "gov") {
@@ -507,12 +649,12 @@ export async function initStake(wax: WaxApi): Promise<void> {
   $("unstake-amount")?.addEventListener("input", updateButtons);
   $("stake-max")?.addEventListener("click", () => {
     const input = $("stake-amount") as HTMLInputElement | null;
-    if (input) input.value = formatSat(state.walletSat).replace(/,/g, "");
+    if (input) input.value = formatSat(mineWallet()).replace(/,/g, "");
     updateButtons();
   });
   $("unstake-max")?.addEventListener("click", () => {
     const input = $("unstake-amount") as HTMLInputElement | null;
-    if (input) input.value = formatSat(state.stake?.amount ?? 0n).replace(/,/g, "");
+    if (input) input.value = formatSat(mineStake()?.amount ?? 0n).replace(/,/g, "");
     updateButtons();
   });
   $("stake-submit")?.addEventListener("click", async () => {
@@ -528,7 +670,7 @@ export async function initStake(wax: WaxApi): Promise<void> {
     try {
       const units = parseSatInput(($("unstake-amount") as HTMLInputElement).value);
       if (units === null || units <= 0n) return;
-      const ok = await confirmUnstake(units, state.stake?.unstake_amount ?? 0n);
+      const ok = await confirmUnstake(units, mineStake()?.unstake_amount ?? 0n);
       if (!ok) return;
       await transact(unstakeAction(actor(), units), `Started unstake of ${formatSat(units)} SAT`);
     } catch (e) {
@@ -547,6 +689,36 @@ export async function initStake(wax: WaxApi): Promise<void> {
       await transact(claimAction(actor()), "Claimed rewards");
     } catch (e) {
       toast(false, e instanceof Error ? e.message : "Claim failed.");
+    }
+  });
+  $("compound-submit")?.addEventListener("click", async () => {
+    try {
+      const name = actor();
+      if (!name) return;
+      const signed = await loadStakeForSigning(name);
+      requireWallet(name);
+      state.config = signed.config;
+      state.stake = signed.stake;
+      state.stakeOwner = name;
+      state.inited = true;
+      renderAll();
+      const airdrop = isAirdropAccount(name, signed.config);
+      if (airdrop) {
+        requireWallet(name);
+        await transact(compoundAction(STAKE_AIRDROP_ACCOUNT), "Compounded airdrop fund rewards");
+        return;
+      }
+      const claimable = signed.stake ? claimableUnits(signed.stake, signed.config) : 0n;
+      if (claimable <= 0n) {
+        toast(false, "Nothing to compound.");
+        return;
+      }
+      const ok = await confirmCompound(claimable);
+      if (!ok) return;
+      requireWallet(name);
+      await transact(stakerCompoundActions(name, claimable), `Compounded ${formatSat(claimable)} SAT`);
+    } catch (e) {
+      toast(false, e instanceof Error ? e.message : "Compound failed.");
     }
   });
   document.querySelectorAll<HTMLFormElement>("#stake-app form").forEach((f) => {
