@@ -1,5 +1,6 @@
 export const SAT_REFRESH_INTERVAL_MS = 30_000;
-export const SAT_STALE_AFTER_MS = SAT_REFRESH_INTERVAL_MS + 15_000;
+/** Load itself can take 15–25s on public RPC; keep LIVE until the next cycle can finish. */
+export const SAT_STALE_AFTER_MS = SAT_REFRESH_INTERVAL_MS * 3;
 
 export type DataQuality = "loading" | "live" | "limited" | "partial" | "stale";
 

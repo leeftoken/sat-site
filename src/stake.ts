@@ -10,10 +10,13 @@ import {
   STAKE_HASH_NODES,
   WAX_CHAIN_ID,
   canClaim,
+  canCompound,
+  canCompoundAirdrop,
   canUnstake,
   canWithdraw,
   claimAction,
   claimableUnits,
+  compoundAction,
   esc,
   formatCph,
   formatDuration,
@@ -25,6 +28,7 @@ import {
   stakeCodeLive,
   stakeCodeNote,
   stakeTransferAction,
+  stakerCompoundActions,
   toInt,
   unstakeAction,
   withdrawAction,
@@ -216,6 +220,7 @@ function updateButtons() {
   const unstakeBtn = $("unstake-submit") as HTMLButtonElement | null;
   const withdrawBtn = $("withdraw-submit") as HTMLButtonElement | null;
   const claimBtn = $("claim-submit") as HTMLButtonElement | null;
+  const compoundBtn = $("compound-submit") as HTMLButtonElement | null;
 
   const stakeOk = sign && !!name && stakeAmt !== null && stakeAmt > 0n && stakeAmt <= state.walletSat;
   const unstakeOk = sign && !!name && unstakeAmt !== null && canUnstake({
@@ -231,6 +236,9 @@ function updateButtons() {
     isAirdrop: airdrop,
   });
   const claimOk = sign && !!name && canClaim({ claimable, isAirdrop: airdrop });
+  const compoundOk = sign && !!name && (
+    canCompound({ claimable, isAirdrop: airdrop }) || canCompoundAirdrop({ claimable, isAirdrop: airdrop })
+  );
 
   if (stakeBtn) {
     stakeBtn.disabled = !stakeOk;
@@ -270,6 +278,18 @@ function updateButtons() {
     claimBtn.disabled = !claimOk;
     claimBtn.title = claimOk ? "Claim settled rewards. This does not change your staked principal." : "Nothing to claim.";
   }
+  if (compoundBtn) {
+    compoundBtn.disabled = !compoundOk;
+    compoundBtn.title = !sign
+      ? "Signing is disabled until the on-chain code hash matches the published contract."
+      : !name
+        ? "Connect a wallet first."
+        : airdrop
+          ? "Calls smartastake1::compound for the airdrop fund (permissionless on-chain, still signed by you)."
+          : compoundOk
+            ? "Claims rewards and restakes them in one transaction (claim + transfer memo stake)."
+            : "Nothing to compound.";
+  }
 }
 
 function renderBanner() {
@@ -282,7 +302,7 @@ function renderBanner() {
   if (!banner) return;
   if (stakeCodeLive(state.hash) && state.agreed >= 2) {
     banner.className = "note warn stake-banner";
-    banner.innerHTML = "The on-chain code of <code>smartastake1</code> matches the published production hash. SAT is <strong>not audited yet</strong>. Nobody from LEEF will ask for keys or a fee to stake. Official group: <a href=\"https://t.me/leefmaincorp\" target=\"_blank\" rel=\"noopener\">t.me/leefmaincorp<span class=\"sr-only\"> (opens in a new tab)</span></a>.";
+    banner.innerHTML = "The on-chain code of <code>smartastake1</code> matches the published production hash. SAT contracts are <strong>not independently audited</strong>. Nobody from LEEF will ask for keys or a fee to stake. Official group: <a href=\"https://t.me/leefmaincorp\" target=\"_blank\" rel=\"noopener\">t.me/leefmaincorp<span class=\"sr-only\"> (opens in a new tab)</span></a>.";
   } else {
     banner.className = "note warn stake-banner";
     banner.innerHTML = "<strong>Staking not live yet — contract not deployed, not audited.</strong> Do not send SAT to <code>smartastake1</code> or <code>smartadrop11</code> until the contract is deployed and the live code hash matches <code>557f65faa57a6cdfa500f3ae218fd45db6009314ba399ae55e16e7a90a9c3d79</code>. Nobody from LEEF will ask for keys or a fee to stake. Official group: <a href=\"https://t.me/leefmaincorp\" target=\"_blank\" rel=\"noopener\">t.me/leefmaincorp<span class=\"sr-only\"> (opens in a new tab)</span></a>.";
@@ -444,7 +464,10 @@ async function restore() {
   }
 }
 
-async function transact(action: { account: string; name: string; data: Record<string, unknown> }, okText: string) {
+async function transact(
+  action: { account: string; name: string; data: Record<string, unknown> } | { account: string; name: string; data: Record<string, unknown> }[],
+  okText: string,
+) {
   if (!session) throw new Error("Connect a wallet first.");
   // Re-check the hash immediately before any signature request.
   const hashQ = await fetchCodeHash();
@@ -455,7 +478,16 @@ async function transact(action: { account: string; name: string; data: Record<st
     renderAll();
     throw new Error("Signing is disabled: the on-chain code hash does not match the published contract.");
   }
-  const result = await session.transact({ action: { account: action.account, name: action.name, authorization: [session.permissionLevel], data: action.data } });
+  const list = Array.isArray(action) ? action : [action];
+  const mapped = list.map((a) => ({
+    account: a.account,
+    name: a.name,
+    authorization: [session!.permissionLevel],
+    data: a.data,
+  }));
+  const result = mapped.length === 1
+    ? await session.transact({ action: mapped[0] })
+    : await session.transact({ actions: mapped });
   const id = txIdOf(result);
   toast(true, okText, id);
   await refreshOnChain();
@@ -547,6 +579,21 @@ export async function initStake(wax: WaxApi): Promise<void> {
       await transact(claimAction(actor()), "Claimed rewards");
     } catch (e) {
       toast(false, e instanceof Error ? e.message : "Claim failed.");
+    }
+  });
+  $("compound-submit")?.addEventListener("click", async () => {
+    try {
+      const name = actor();
+      const airdrop = isAirdropAccount(name, state.config);
+      const claimable = state.config && state.stake ? claimableUnits(state.stake, state.config) : 0n;
+      if (airdrop) {
+        await transact(compoundAction(STAKE_AIRDROP_ACCOUNT), "Compounded airdrop fund rewards");
+        return;
+      }
+      if (claimable <= 0n) return;
+      await transact(stakerCompoundActions(name, claimable), `Compounded ${formatSat(claimable)} SAT`);
+    } catch (e) {
+      toast(false, e instanceof Error ? e.message : "Compound failed.");
     }
   });
   document.querySelectorAll<HTMLFormElement>("#stake-app form").forEach((f) => {

@@ -4,13 +4,13 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>SAT — Smart Ass Trading</title>
-<meta name="description" content="SAT (Smart Ass Trading) is a WAX token, not Bitcoin satoshis: live on-chain stats, tokenomics, plans and the first LEEF community airdrop." />
+<meta name="description" content="SAT (Smart Ass Trading) is a WAX token, not Bitcoin satoshis: live on-chain flywheel, locked LP proof, staking, and every SAT number pulled automatically from WAX." />
 <link rel="canonical" href="https://sat-info.vercel.app/" />
 <link rel="icon" href="/favicon.ico" sizes="any" />
 <link rel="icon" type="image/png" sizes="32x32" href="/sat-32.png" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 <meta property="og:title" content="SAT — Smart Ass Trading" />
-<meta property="og:description" content="SAT (Smart Ass Trading) is a WAX token, not Bitcoin satoshis: live on-chain stats, tokenomics and the first LEEF community airdrop." />
+<meta property="og:description" content="SAT (Smart Ass Trading) is a WAX token, not Bitcoin satoshis: live on-chain flywheel, locked LP, and staking. Zero manual updates." />
 <meta property="og:image" content="https://sat-info.vercel.app/sat-512.png" />
 <meta property="og:url" content="https://sat-info.vercel.app/" />
 <meta property="og:type" content="website" />
@@ -19,26 +19,91 @@
 <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body>
+<div class="scan" aria-hidden="true"></div>
+<div class="gridbg" aria-hidden="true"></div>
 <main>
-  <header class="hero">
+  <header class="hero hud">
     <div class="brand">
       <picture><source srcset="/sat-128.webp" type="image/webp" /><img src="/sat-128.png" width="64" height="64" alt="SAT logo" /></picture>
       <div>
-        <p class="kicker">LEEF Trader × WAX</p>
-        <h1>SAT</h1>
-        <p class="tag">Smart Ass Trading</p>
+        <p class="kicker">Live WAX telemetry · LEEF Trader</p>
+        <h1>Smart Ass Trading</h1>
+        <p class="tag">SAT@sattoken1111 · not Bitcoin satoshis</p>
       </div>
     </div>
-    <p class="lead">SAT is the WAX token behind the LEEF Trader bot, a sub-system of LEEF on WAX — not Bitcoin satoshis. Live metrics are read from WAX and Alcor; historical and planned figures are labelled separately.</p>
     <div class="status-row">
       <p class="status warn" id="status" role="status" aria-live="off">Connecting to WAX and Alcor…</p>
+      <span class="badge" id="unaudited-badge">Not independently audited</span>
       <button type="button" class="page refresh-button" id="refresh-now" aria-label="Refresh SAT data now">Refresh now</button>
     </div>
     <p class="sr-only" id="status-announcement" aria-live="polite"></p>
     <nav class="toc" aria-label="Sections">
-      <a href="#stats">Live</a><a href="#what">About SAT</a><a href="#pool">Pool</a><a href="#satpools">Pools</a><a href="#lockedlps">Locked LPs</a><a href="#tokenomics">Supply</a><a href="#split">Split</a><a href="#plans">Plans</a><a href="#stake">Staking</a><a href="#airdrop">Distribution</a><a href="#accounts">Contracts</a><a href="#safety">Safety</a><a href="#links">Links</a>
+      <a href="#flywheel">Flywheel</a><a href="#start">Start here</a><a href="#stats">Live</a><a href="#command">Proof</a><a href="#what">About SAT</a><a href="#pool">Pool</a><a href="#satpools">Pools</a><a href="#lockedlps">Locked LPs</a><a href="#tokenomics">Supply</a><a href="#split">Split</a><a href="#plans">Plans</a><a href="#stake">Staking</a><a href="#airdrop">Distribution</a><a href="#accounts">Contracts</a><a href="#safety">Safety</a><a href="#links">Links</a>
     </nav>
   </header>
+
+  <section id="flywheel" class="fly-sec">
+    <p class="kicker">10-second explainer · live numbers</p>
+    <h2>The Smart Ass Flywheel</h2>
+    <p class="lead">Fees in. Liquidity locked forever. Stakers paid. That is the SAT flywheel — every figure is read live from WAX mainnet and Alcor. Nobody updates this page by hand. Click a node. Hover works too.</p>
+
+    <div class="fly" id="flywheel-stage">
+      <div class="fly-orbit" aria-hidden="true"></div>
+      <div class="fly-orbit fly-orbit-2" aria-hidden="true"></div>
+      <div class="fly-core">
+        <picture><source srcset="/sat-128.webp" type="image/webp" /><img src="/sat-128.png" width="72" height="72" alt="" /></picture>
+        <strong>SAT</strong>
+        <span class="fly-px" data-k="satusd">–</span>
+      </div>
+      <button type="button" class="fn" data-node="fees"><span class="fn-k">IN</span><span class="fn-t">Fees &amp; Subs</span><span class="fn-v" data-k="fw-subs">–</span></button>
+      <button type="button" class="fn" data-node="trader"><span class="fn-k">ENGINE</span><span class="fn-t">smartatrader</span><span class="fn-v" data-k="fw-paused">–</span></button>
+      <button type="button" class="fn" data-node="satlp"><span class="fn-k">30%</span><span class="fn-t">SAT LP</span><span class="fn-v" data-k="fw-satlp">–</span></button>
+      <button type="button" class="fn" data-node="leeflp"><span class="fn-k">20%</span><span class="fn-t">LEEF LP</span><span class="fn-v" data-k="fw-leeflp">–</span></button>
+      <button type="button" class="fn" data-node="ops"><span class="fn-k">30%</span><span class="fn-t">Ops</span><span class="fn-v" data-k="fw-ops">–</span></button>
+      <button type="button" class="fn" data-node="rewards"><span class="fn-k">10%</span><span class="fn-t">Stakers</span><span class="fn-v" data-k="fw-rewards">–</span></button>
+      <button type="button" class="fn" data-node="reserve"><span class="fn-k">10%</span><span class="fn-t">Reserve</span><span class="fn-v" data-k="fw-reserve">–</span></button>
+      <button type="button" class="fn" data-node="lock"><span class="fn-k">OUT</span><span class="fn-t">Locked + Pot</span><span class="fn-v" data-k="fw-lock">–</span></button>
+    </div>
+    <aside class="fly-detail hud-panel" id="flywheel-detail" tabindex="-1">
+      <p class="kicker" id="fw-detail-kicker">Tap a node</p>
+      <h3 id="fw-detail-title">The loop, in one breath</h3>
+      <p id="fw-detail-body">People pay for LEEF Trader. <code>smartatrader</code> splits that cash 30 / 20 / 30 / 10 / 10 into SAT LP, LEEF LP, ops, stakers, and reserve. LP is locked. Staker rewards route through <code>rewardpay</code> into <code>smartastake1</code>. Click any node for the live bucket and a WAXBlock link.</p>
+      <p class="muted" id="fw-detail-live">Live split loaded from the <code>splits</code> table.</p>
+      <a class="fw-link" id="fw-detail-link" href="https://waxblock.io/account/smartatrader" target="_blank" rel="noopener">Verify smartatrader on WAXBlock<span class="sr-only"> (opens in a new tab)</span></a>
+    </aside>
+  </section>
+
+  <section id="start">
+    <p class="kicker">New here?</p>
+    <h2>Start here</h2>
+    <div class="start-grid">
+      <article class="hud-panel start-card">
+        <span class="step">01</span>
+        <h3>Buy, Stake &amp; Compound SAT</h3>
+        <p>Buy SAT on Alcor. Stake it in <code>smartastake1</code> with memo <code>stake</code>. Rewards land in your claimable balance — one-click <strong>Compound</strong> claims them and restakes in the same transaction.</p>
+        <a class="page primary" href="#stake">Open staking</a>
+      </article>
+      <article class="hud-panel start-card">
+        <span class="step">02</span>
+        <h3>Subscribe to LEEF Trader</h3>
+        <p>Pay WAX or USDT on-chain. Fees hit <code>smartatrader</code>, deepen locked LP, and pay stakers. Live prices from the <code>plans</code> table:</p>
+        <ul class="plan-live" id="start-plans">
+          <li>Loading live plans…</li>
+        </ul>
+        <a class="page" href="#plans">See every plan</a>
+      </article>
+      <article class="hud-panel start-card">
+        <span class="step">03</span>
+        <h3>Verify everything</h3>
+        <p>Read the contracts. Join the real group. SAT contracts are <strong>not independently audited</strong>.</p>
+        <ul class="verify-list">
+          <li><a href="https://github.com/leeftoken/sat-contracts" target="_blank" rel="noopener">github.com/leeftoken/sat-contracts<span class="sr-only"> (opens in a new tab)</span></a></li>
+          <li><a href="https://github.com/leeftoken/sat-site" target="_blank" rel="noopener">github.com/leeftoken/sat-site<span class="sr-only"> (opens in a new tab)</span></a></li>
+          <li><a href="https://t.me/leefmaincorp" target="_blank" rel="noopener">t.me/leefmaincorp<span class="sr-only"> (opens in a new tab)</span></a></li>
+        </ul>
+      </article>
+    </div>
+  </section>
 
   <section id="stats"><h2>Live snapshot</h2>
     <div class="metrics">
@@ -53,6 +118,79 @@
       <dt>Contract status</dt><dd data-k="config">–</dd>
       <dt>Trading buckets</dt><dd data-k="buckets">–</dd>
     </dl>
+  </section>
+
+  <section id="command">
+    <p class="kicker">Auto-updating · WAX RPC + Alcor</p>
+    <h2>Proof of lock &amp; treasury</h2>
+    <p class="muted">100 million SAT, live. Vesting streams, locked LP, the trader engine, and contract hashes — all pulled from chain every refresh.</p>
+
+    <h3>100M SAT live breakdown</h3>
+    <div class="metrics cmd-metrics">
+      <div class="metric"><span class="v" data-k="cmd-issued-n">–</span><span class="l">Issued</span><span class="d" data-k="t-max">max –</span></div>
+      <div class="metric"><span class="v" data-k="cmd-locked">–</span><span class="l">Official locked LP</span><span class="d" data-k="t-locked">–</span></div>
+      <div class="metric"><span class="v" data-k="cmd-staked">–</span><span class="l">In smartastake1</span><span class="d" data-k="cmd-stakers">–</span></div>
+      <div class="metric"><span class="v" data-k="cmd-apr">–</span><span class="l">Est. staker APR</span><span class="d">from the live rewards vest drip — not a promise</span></div>
+    </div>
+    <dl class="props">
+      <dt>sattoken1111 stat</dt><dd data-k="cmd-stat">–</dd>
+      <dt>swap.alcor SAT</dt><dd data-k="t-otherpools">–</dd>
+      <dt>smartavest11 SAT</dt><dd data-k="t-vest">–</dd>
+      <dt>smartastake1 SAT</dt><dd data-k="t-stake">–</dd>
+      <dt>smartadrop11</dt><dd data-k="cmd-drop">–</dd>
+      <dt>smartaadmin1 remainder</dt><dd data-k="t-admin">–</dd>
+      <dt>Other holders</dt><dd data-k="t-other">–</dd>
+    </dl>
+
+    <h3>smartavest11 — four vesting streams</h3>
+    <p class="muted">Anyone can call <code>claim</code>; SAT still pays only the fixed beneficiary. Progress is live from the <code>streams</code> table.</p>
+    <div id="vest-streams" class="vest-list"><p class="muted">Loading vesting streams…</p></div>
+
+    <h3>smartastake1 — staker pot</h3>
+    <dl class="props">
+      <dt>Total staked</dt><dd data-k="cmd-total-staked">–</dd>
+      <dt>Staker count</dt><dd data-k="cmd-staker-n">–</dd>
+      <dt>Live reward_pot</dt><dd data-k="cmd-pot">–</dd>
+      <dt>Total votable</dt><dd data-k="cmd-votable">–</dd>
+      <dt>Est. APR</dt><dd data-k="cmd-apr-long">–</dd>
+    </dl>
+
+    <div class="hud-panel engine" id="engine">
+      <div class="engine-head">
+        <p class="kicker">Live engine</p>
+        <h3>smartatrader</h3>
+        <p class="pill" id="engine-paused">–</p>
+      </div>
+      <dl class="props">
+        <dt>Safety caps</dt><dd data-k="caps">–</dd>
+        <dt>Active subscribers</dt><dd data-k="cmd-subs">–</dd>
+        <dt>setgov</dt><dd data-k="cmd-gov">–</dd>
+        <dt>rewardpay</dt><dd data-k="cmd-rewardpay">–</dd>
+        <dt>Buckets</dt><dd data-k="buckets">–</dd>
+      </dl>
+      <div class="bucket-grid" id="bucket-grid"></div>
+      <h4>14 whitelisted Alcor pools</h4>
+      <p class="muted">The bot may only route or add LP through these pool ids. Live reserves from Alcor.</p>
+      <div class="scroll"><table><thead><tr><th>Pool</th><th>Pair</th><th class="r">Fee</th><th class="r">SAT</th><th class="r">Other</th></tr></thead><tbody id="whitelist-body"><tr><td colspan="5">–</td></tr></tbody></table></div>
+    </div>
+
+    <div class="hud-panel" id="fees-proof">
+      <p class="kicker">Locked until 2068</p>
+      <h3>smartafees11 — Pool 12905 pos#153128</h3>
+      <p class="muted">Fee recipient for the trader. Trading fees stay claimable; the position cannot be pulled. Verify on WAXBlock and Alcor.</p>
+      <dl class="props">
+        <dt>Position</dt><dd data-k="fee-pos">pos#153128 · pool 12905</dd>
+        <dt>Balances</dt><dd data-k="fee-bal">–</dd>
+        <dt>Unlock</dt><dd data-k="fee-unlock">–</dd>
+        <dt>Fee forwarding</dt><dd data-k="fee-fwd">–</dd>
+      </dl>
+      <p><a href="https://waxblock.io/account/smartafees11" target="_blank" rel="noopener">smartafees11 on WAXBlock<span class="sr-only"> (opens in a new tab)</span></a>
+        · <a href="https://wax.alcor.exchange/swap?pool=12905" target="_blank" rel="noopener">Pool 12905 on Alcor<span class="sr-only"> (opens in a new tab)</span></a></p>
+    </div>
+
+    <h3>Live contract verification</h3>
+    <p class="muted">Fetched with <code>get_code_hash</code> from public WAX RPC. Compare to published wasm. SAT contracts are not independently audited.</p>
+    <div class="scroll"><table><thead><tr><th>Account</th><th>Code hash</th><th>Status</th></tr></thead><tbody id="hash-body"><tr><td colspan="3">–</td></tr></tbody></table></div>
   </section>
 
   <section id="what"><h2>What SAT is</h2>
@@ -96,7 +234,7 @@
     <p class="muted">Share of max supply:</p>
     <div class="bars" id="issued"></div>
     <h3>Allocation of the 100M cap</h3>
-    <p class="note">All 100,000,000 SAT has been issued (14 Nov 2026), so no more SAT can be minted. The 10% community slice was airdropped on 9 Nov 2026. The rest is locked on-chain: the vesting contract <code>smartavest11</code> releases the treasury, team, LP and user-reward shares over time, and the staking contract <code>smartastake1</code> holds the 1.25M SAT airdrop fund. There is no public sale. These contracts are not audited.</p>
+    <p class="note">All 100,000,000 SAT has been issued (14 Nov 2026), so no more SAT can be minted. The 10% community slice was airdropped on 9 Nov 2026. The rest is locked on-chain: the vesting contract <code>smartavest11</code> releases the treasury, team, LP and user-reward shares over time, and the staking contract <code>smartastake1</code> holds the 1.25M SAT airdrop fund. There is no public sale. These contracts are not independently audited.</p>
     <div class="bars" id="alloc"></div>
     <table><thead><tr><th>Share</th><th>How it is held</th></tr></thead><tbody>
       <tr><td>35% locked LP</td><td>Official SAT already in Alcor pools, including locked positions 153128 (<code>smartafees11</code>, SAT/LEEF) and 155666 (<code>smart.ass</code>, SAT/LEEF, until 22 Oct 2068), plus any future official locked SAT LPs across SAT pairs (SAT/LEEF, SAT/WAX, SAT/WBTC, SAT/USDC, SAT/USDT, SAT/WAXUSDT and others). 25M SAT is vesting linearly over 4 years from <code>smartavest11</code> for new liquidity</td></tr>
@@ -125,7 +263,7 @@
     <div class="stake-app" id="stake-app">
       <div class="stake-toolbar">
         <div class="stake-toolbar-left">
-          <span class="badge" id="stake-audit-badge">Not audited yet</span>
+          <span class="badge" id="stake-audit-badge">Not independently audited</span>
           <a class="tg" href="https://t.me/leefmaincorp" target="_blank" rel="noopener">t.me/leefmaincorp<span class="sr-only"> (opens in a new tab)</span></a>
         </div>
         <div class="stake-toolbar-right">
@@ -138,7 +276,7 @@
 
       <div class="stake-tabs" role="tablist" aria-label="Staking views">
         <button type="button" class="page" role="tab" id="tab-stake" aria-selected="true" aria-controls="stake-panel">Stake</button>
-        <button type="button" class="page" role="tab" id="tab-gov" aria-selected="false" aria-controls="gov-panel">Governance (coming soon)</button>
+        <button type="button" class="page" role="tab" id="tab-gov" aria-selected="false" aria-controls="gov-panel">Governance</button>
       </div>
 
       <div id="stake-panel" role="tabpanel" aria-labelledby="tab-stake">
@@ -183,11 +321,12 @@
             </div>
           </form>
           <form class="stake-card">
-            <h3>Withdraw &amp; claim</h3>
-            <p class="muted">Withdraw pays cooling principal after the cooldown. Claim pays rewards only and never returns principal.</p>
+            <h3>Withdraw, claim &amp; compound</h3>
+            <p class="muted">Withdraw pays cooling principal after the cooldown. Claim pays rewards only. Compound claims and restakes in one click (claim + transfer memo <code>stake</code>). The airdrop fund uses the on-chain <code>compound</code> action instead.</p>
             <div class="stake-btns">
               <button type="button" class="page" id="withdraw-submit" disabled>Withdraw cooling SAT</button>
-              <button type="button" class="page primary" id="claim-submit" disabled>Claim rewards</button>
+              <button type="button" class="page" id="claim-submit" disabled>Claim rewards</button>
+              <button type="button" class="page primary" id="compound-submit" disabled>Compound</button>
             </div>
           </form>
         </div>
@@ -205,11 +344,33 @@
       </div>
 
       <div id="gov-panel" role="tabpanel" aria-labelledby="tab-gov" hidden>
-        <p class="note">Governance runs on-chain in <code>smartastake1</code>, but this page does not have voting yet. Voting (<code>vote</code>), queue, execute, and <code>claimdrop</code> will appear here later. Guardian veto and funder changes stay off this public page.</p>
+        <p class="muted">Staked SAT is the vote. One active SAT is one vote. Cooling SAT does not vote. The airdrop fund is <code>novote</code> — it earns and compounds, but it cannot swing parameters. SAT contracts are not independently audited.</p>
+        <div class="metrics stake-metrics">
+          <div class="metric"><span class="v" id="gov-votable">—</span><span class="l">Votable SAT</span><span class="d">live from smartastake1</span></div>
+          <div class="metric"><span class="v" id="gov-paused">—</span><span class="l">Trader paused</span><span class="d">smartatrader config</span></div>
+          <div class="metric"><span class="v" id="gov-setgov">—</span><span class="l">setgov</span><span class="d">who may push split/caps</span></div>
+        </div>
+        <h3>Live split</h3>
+        <div class="bars" id="gov-splits"></div>
+        <dl class="props">
+          <dt>Caps</dt><dd id="gov-caps">—</dd>
+          <dt>Quorum / approval</dt><dd id="gov-quorum">—</dd>
+          <dt>Proposal threshold</dt><dd id="gov-threshold">—</dd>
+          <dt>Open proposals</dt><dd id="gov-props">—</dd>
+        </dl>
+        <h3>Whitelisted pools</h3>
+        <p class="muted" id="gov-pools">—</p>
+        <h3>Vote weight</h3>
+        <p class="muted">Official SAT accounts are named. Every other staker is listed as Private staker — this page never prints personal wallets.</p>
+        <div class="scroll"><table><thead><tr><th>Staker</th><th class="r">SAT</th><th class="r">Share</th></tr></thead><tbody id="gov-stakers"><tr><td colspan="3">—</td></tr></tbody></table></div>
+        <h3>novote</h3>
+        <p class="muted" id="gov-novote">—</p>
+        <h3>What a vote can change</h3>
+        <p class="muted">Passed <code>setsplit</code> / <code>setlimits</code> execute only after <code>smartatrader</code> has <code>setgov</code> pointing at <code>smartastake1</code>. Lock length is not a vote.</p>
       </div>
     </div>
 
-    <p>Staking is a <code>SAT@sattoken1111</code> transfer to <code>smartastake1</code> (live since 14 Nov 2026, not audited). Memo <code>stake</code> or an empty memo adds principal. Memo <code>reward</code> funds the reward pot. Any other memo counts as a reward only from an allowlisted funder. A new unstake resets the cooldown for the whole cooling balance. A claim pays rewards only and never returns principal.</p>
+    <p>Staking is a <code>SAT@sattoken1111</code> transfer to <code>smartastake1</code> (live since 14 Nov 2026, not independently audited). Memo <code>stake</code> or an empty memo adds principal. Memo <code>reward</code> funds the reward pot. Any other memo counts as a reward only from an allowlisted funder. A new unstake resets the cooldown for the whole cooling balance. A claim pays rewards only and never returns principal.</p>
     <p>Rewards use a per-token accumulator (scale 1e18). If nobody is staked, the reward transfer is held for the next staker. Division rounds down, so dust stays in the pot. One active SAT is one vote. SAT that is cooling does not vote. The airdrop fund can earn and those rewards compound into its stake, but that stake is not voting power and does not count toward quorum.</p>
     <h3>What a vote can change</h3>
     <div class="scroll"><table><thead><tr><th>Kind</th><th>Sets</th><th>Hard bound</th></tr></thead><tbody id="stake-bounds"><tr><td><code>setsplit</code></td><td>satlp, leeflp, ops, rewards, reserve</td><td>Sum 10000. Each 0–5000. satlp at least 1000. ops at most 4000. rewards at least 500.</td></tr><tr><td><code>setlimits</code></td><td>Per-action cap and daily cap</td><td>Max in 50–500. Daily 100–2000. Max in cannot exceed daily. Lock length is not a vote.</td></tr><tr><td><code>setcooldown</code></td><td>Unstake cooldown</td><td>Inside the min and max set at init. Hard ceiling 365 days.</td></tr><tr><td><code>setsatlps</code></td><td>Bot SAT LP fee share</td><td>1000–8000 bps. Stored on the stake contract, not on smartatrader.</td></tr><tr><td><code>setbuyback</code></td><td>Bot buyback share</td><td>0–5000 bps. Stored on the stake contract, not on smartatrader.</td></tr><tr><td><code>setrparams</code></td><td>Stored rate and period</td><td>Rate at most 1000000. Period at least 1 day if the rate is above 0. Not a drip.</td></tr><tr><td><code>delnovote</code></td><td>Remove one novote account</td><td>The airdrop fund stays novote.</td></tr><tr><td><code>airdrop</code></td><td>Merkle drop from the fund</td><td>At most 25% of the fund&#39;s stake. At least 7 days to vote and 48 hours of timelock. At most one execute per 30 days.</td></tr></tbody></table></div>
@@ -249,23 +410,25 @@
   </section>
 
   <section id="safety"><h2>Safety</h2>
-    <p class="note warn">Unaudited contracts. smartatrader went live on WAX mainnet on Oct 23 2026 with low caps and has not had an independent audit yet. Caps (live): <span data-k="caps">–</span>, with a pause switch and a pool whitelist.</p>
+    <p class="note warn">SAT contracts are not independently audited. smartatrader went live on WAX mainnet on Oct 23 2026 with low caps. Caps (live): <span data-k="caps">–</span>, with a pause switch and a pool whitelist.</p>
     <p class="muted">Not financial advice. SAT is a utility token for the bot, liquidity is thin, and prices can move a lot.</p>
   </section>
 
   <section id="links"><h2>Links</h2>
     <div class="cards">
-      <a href="https://github.com/leeftoken/sat-contracts/tree/main/smartastake" target="_blank" rel="noopener">SAT staking source<span>github.com/leeftoken/sat-contracts · live as smartastake1, not audited</span><span class="sr-only"> (opens in a new tab)</span></a>
+      <a href="https://github.com/leeftoken/sat-contracts" target="_blank" rel="noopener">SAT contracts<span>github.com/leeftoken/sat-contracts · not independently audited</span><span class="sr-only"> (opens in a new tab)</span></a>
+      <a href="https://github.com/leeftoken/sat-contracts/tree/main/smartastake" target="_blank" rel="noopener">SAT staking source<span>github.com/leeftoken/sat-contracts · live as smartastake1</span><span class="sr-only"> (opens in a new tab)</span></a>
+      <a href="https://github.com/leeftoken/sat-site" target="_blank" rel="noopener">This site<span>github.com/leeftoken/sat-site</span><span class="sr-only"> (opens in a new tab)</span></a>
       <a href="https://leeftoken.io" target="_blank" rel="noopener">LEEF Token<span>leeftoken.io</span><span class="sr-only"> (opens in a new tab)</span></a>
       <a href="https://leefstaker.io" target="_blank" rel="noopener">LEEF Staker<span>leefstaker.io</span><span class="sr-only"> (opens in a new tab)</span></a>
       <a href="https://leef-trader.vercel.app" target="_blank" rel="noopener">LEEF Trader platform<span>leef-trader.vercel.app · SAT and About tabs</span><span class="sr-only"> (opens in a new tab)</span></a>
       <a href="https://wax.alcor.exchange/swap?input=LEEF-leefmaincorp&amp;output=SAT-sattoken1111" target="_blank" rel="noopener">Trade SAT/LEEF<span>alcor.exchange</span><span class="sr-only"> (opens in a new tab)</span></a>
       <a href="https://wax.alcor.exchange/analytics/pools/12905" target="_blank" rel="noopener">Pool 12905 analytics<span>alcor.exchange</span><span class="sr-only"> (opens in a new tab)</span></a>
-      <a href="https://t.me/LEEF_Trader_Bot" target="_blank" rel="noopener">LEEF Trader bot<span>t.me · coming soon</span><span class="sr-only"> (opens in a new tab)</span></a>
+      <a href="https://t.me/LEEF_Trader_Bot" target="_blank" rel="noopener">LEEF Trader bot<span>t.me · paper mode</span><span class="sr-only"> (opens in a new tab)</span></a>
       <a href="https://t.me/leefmaincorp" target="_blank" rel="noopener">LEEF community<span>t.me/leefmaincorp</span><span class="sr-only"> (opens in a new tab)</span></a>
     </div>
   </section>
-  <footer>Data: public WAX RPC (greymass, waxsweden, eosphere, eosdac, aloha; two must agree) and the Alcor API. Live stats refresh every 60 s. Airdrop distribution is loaded once from Hyperion history on those same hosts.</footer>
+  <footer>Data: public WAX RPC (greymass, pink.gg, waxsweden, eosphere, eosdac; two must agree) and the Alcor API. Live stats refresh every 30 s. Airdrop distribution is loaded once from Hyperion history on those same hosts. SAT contracts are not independently audited.</footer>
 </main>
 <script type="module" src="/src/main.ts"></script>
 </body>
