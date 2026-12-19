@@ -76,6 +76,7 @@ interface StakeState {
   inited: boolean;
   config: ConfigRow | null;
   stake: StakeRow | null;
+  stakeOwner: string;
   novote: boolean;
   walletSat: bigint;
   error?: string;
@@ -84,7 +85,7 @@ interface StakeState {
 let api: WaxApi;
 let kit: SessionKit | undefined;
 let session: Session | undefined;
-let state: StakeState = { hash: "", agreed: 0, asked: 0, inited: false, config: null, stake: null, novote: false, walletSat: 0n };
+let state: StakeState = { hash: "", agreed: 0, asked: 0, inited: false, config: null, stake: null, stakeOwner: "", novote: false, walletSat: 0n };
 let countdownTimer: ReturnType<typeof setInterval> | undefined;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null;
@@ -399,6 +400,13 @@ function renderAll() {
   renderBalances();
 }
 
+function clearAccountState() {
+  state.stake = null;
+  state.stakeOwner = "";
+  state.novote = false;
+  state.walletSat = 0n;
+}
+
 async function refreshOnChain(): Promise<void> {
   const hashQ = await fetchCodeHash();
   state.hash = hashQ.value;
@@ -407,6 +415,13 @@ async function refreshOnChain(): Promise<void> {
   state.error = undefined;
 
   const name = actor();
+  if (name !== state.stakeOwner) {
+    state.stake = null;
+    state.novote = false;
+    state.walletSat = 0n;
+    state.stakeOwner = name;
+  }
+
   if (name) {
     try {
       const bals = await api.rpc<string[]>("/v1/chain/get_currency_balance", { code: SAT_CONTRACT, account: name, symbol: "SAT" });
@@ -436,10 +451,12 @@ async function refreshOnChain(): Promise<void> {
     ]);
     state.config = parseConfig(configs[0]);
     state.inited = !!state.config;
-    state.stake = parseStake(stakes[0]);
-    state.novote = novotes.length > 0;
+    state.stake = name ? parseStake(stakes[0]) : null;
+    state.novote = name ? novotes.length > 0 : false;
+    state.stakeOwner = name;
   } catch {
-    // Keep the last good inited/config so an in-flight Compound is not killed by a refresh 420.
+    // Keep last good contract config. Per-account rows stay only if they still belong to this wallet.
+    if (state.stakeOwner !== name) clearAccountState();
   }
   renderAll();
 }
@@ -462,7 +479,10 @@ function getKit(): SessionKit {
 async function connect() {
   try {
     const result = await getKit().login();
+    const next = String(result.session.actor);
+    if (next !== state.stakeOwner) clearAccountState();
     session = result.session;
+    state.stakeOwner = next;
     toast(true, `Connected ${actor()}`);
     await refreshOnChain();
   } catch (e) {
@@ -479,6 +499,7 @@ async function logout() {
     // Ignore storage/logout errors; the local session is still cleared below.
   }
   session = undefined;
+  clearAccountState();
   renderAll();
   toast(true, "Logged out.");
 }
@@ -645,10 +666,12 @@ export async function initStake(wax: WaxApi): Promise<void> {
       const signed = await loadStakeForSigning(name);
       state.config = signed.config;
       state.stake = signed.stake;
+      state.stakeOwner = name;
       state.inited = true;
       renderAll();
       const airdrop = isAirdropAccount(name, signed.config);
       if (airdrop) {
+        if (actor() !== name) throw new Error("Wallet changed. Compound cancelled.");
         await transact(compoundAction(STAKE_AIRDROP_ACCOUNT), "Compounded airdrop fund rewards");
         return;
       }
@@ -659,6 +682,7 @@ export async function initStake(wax: WaxApi): Promise<void> {
       }
       const ok = await confirmCompound(claimable);
       if (!ok) return;
+      if (actor() !== name) throw new Error("Wallet changed. Compound cancelled.");
       await transact(stakerCompoundActions(name, claimable), `Compounded ${formatSat(claimable)} SAT`);
     } catch (e) {
       toast(false, e instanceof Error ? e.message : "Compound failed.");
